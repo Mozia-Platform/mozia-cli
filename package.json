@@ -1,0 +1,29 @@
+{
+  "name": "mozia-cli",
+  "version": "0.1.0",
+  "description": "Mozia Platform CLI for developer workflows",
+  "type": "module",
+  "bin": {
+    "mozia": "./dist/index.js"
+  },
+  "scripts": {
+    "build": "tsup src/index.ts --format esm --clean",
+    "dev": "tsup src/index.ts --format esm --watch",
+    "typecheck": "tsc --noEmit"
+  },
+  "keywords": [
+    "mozia",
+    "mbaas",
+    "cli"
+  ],
+  "license": "MIT",
+  "dependencies": {
+    "commander": "^12.1.0",
+    "inquirer": "^9.2.23"
+  },
+  "devDependencies": {
+    "@types/inquirer": "^9.0.7",
+    "tsup": "^8.3.5",
+    "typescript": "^5.7.2"
+  }
+}

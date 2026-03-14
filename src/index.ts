@@ -1,0 +1,33 @@
+#!/usr/bin/env node
+
+import { Command } from 'commander';
+import { loginCommand } from './commands/login.js';
+import { appsCommand } from './commands/apps.js';
+import { collectionsCommand } from './commands/collections.js';
+import { recordsCommand } from './commands/records.js';
+import { pushCommand } from './commands/push.js';
+import { ApiError } from './api.js';
+
+const program = new Command();
+
+program
+  .name('mozia')
+  .description('Mozia Platform CLI')
+  .version('0.1.0');
+
+loginCommand(program);
+appsCommand(program);
+collectionsCommand(program);
+recordsCommand(program);
+pushCommand(program);
+
+program.parseAsync().catch((err: unknown) => {
+  if (err instanceof ApiError) {
+    console.error(err.message);
+    if (err.status === 401) {
+      console.error('Run: mozia login');
+    }
+    process.exit(1);
+  }
+  throw err;
+});
