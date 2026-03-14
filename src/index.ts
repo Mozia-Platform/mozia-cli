@@ -2,6 +2,8 @@
 
 import { Command } from 'commander';
 import { loginCommand } from './commands/login.js';
+import { logoutCommand } from './commands/logout.js';
+import { configCommand } from './commands/config.js';
 import { appsCommand } from './commands/apps.js';
 import { collectionsCommand } from './commands/collections.js';
 import { recordsCommand } from './commands/records.js';
@@ -16,6 +18,8 @@ program
   .version('0.1.0');
 
 loginCommand(program);
+logoutCommand(program);
+configCommand(program);
 appsCommand(program);
 collectionsCommand(program);
 recordsCommand(program);

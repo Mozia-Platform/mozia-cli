@@ -1,6 +1,6 @@
 # mozia-cli
 
-Mozia Platform CLI for developer workflows.
+Mozia Platform CLI for developer workflows and CI/CD.
 
 ## Installation
 
@@ -14,51 +14,50 @@ Or run with `npx`:
 npx mozia-cli --help
 ```
 
-## Commands
+## Quick start
 
-### Login
-
-Authenticate with your Mozia server and store the token locally.
+1. Log in to your Mozia server:
 
 ```bash
 mozia login
-mozia login --server https://api.mozia.io
-mozia login --email user@example.com --password secret
 ```
 
-Token is stored in `~/.mozia/config.json`.
-
-### Apps
+2. List your apps:
 
 ```bash
 mozia apps list
-mozia apps list --limit 10 --offset 0
 ```
 
-### Collections
+3. Create a collection:
 
 ```bash
 mozia collections create --app 1 --name posts
-mozia collections create --app 1 --name posts --description "Blog posts"
 ```
 
-### Records
+## Commands
 
-```bash
-mozia records query --app 1 --collection 1
-mozia records query --app 1 --collection 1 --limit 20
-mozia records query --app 1 --collection 1 --where '{"status":"published"}'
-mozia records query --app 1 --collection 1 --cursor abc123
-```
+| Command | Description |
+|---------|-------------|
+| `mozia login` | Authenticate (stores token in ~/.mozia/config.json) |
+| `mozia logout` | Clear stored credentials |
+| `mozia config show` | Display current config |
+| `mozia config set-server <url>` | Set server URL |
+| `mozia apps list` | List apps |
+| `mozia collections create` | Create a collection |
+| `mozia records query` | Query records |
+| `mozia push send` | Send push notification |
 
-### Push
-
-```bash
-mozia push send --app 1 --title "Hello" --body "World"
-mozia push send --app 1 --title "Hi" --body "There" --users 1,2,3
-mozia push send --app 1 --title "News" --body "Update" --channels news,updates
-```
+Run `mozia --help` or `mozia <command> --help` for full options.
 
 ## Configuration
 
-- `MOZIA_CONFIG_DIR` — Override config directory (default: `~/.mozia`)
+- **Config file:** `~/.mozia/config.json`
+- **Environment:** `MOZIA_CONFIG_DIR` — Override config directory
+
+## Documentation
+
+Full documentation: [Mozia Docs - CLI](https://mozia-platform.github.io/mozia-docs/cli/installation)
+
+## License
+
+MIT
