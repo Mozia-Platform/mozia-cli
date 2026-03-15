@@ -8,6 +8,7 @@ import { appsCommand } from './commands/apps.js';
 import { collectionsCommand } from './commands/collections.js';
 import { recordsCommand } from './commands/records.js';
 import { pushCommand } from './commands/push.js';
+import { functionsCommand } from './commands/functions.js';
 import { ApiError } from './api.js';
 
 const program = new Command();
@@ -24,6 +25,7 @@ appsCommand(program);
 collectionsCommand(program);
 recordsCommand(program);
 pushCommand(program);
+functionsCommand(program);
 
 program.parseAsync().catch((err: unknown) => {
   if (err instanceof ApiError) {
