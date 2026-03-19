@@ -5,7 +5,7 @@ import type { Command } from 'commander';
 interface PaginatedResponse<T> {
   success: boolean;
   data: T[];
-  meta: { total: number; limit: number; offset: number };
+  meta: { total: number; limit: number; skip: number };
 }
 
 interface AppItem {
@@ -24,12 +24,12 @@ export function appsCommand(program: Command): void {
     .command('list')
     .description('List your apps')
     .option('-l, --limit <n>', 'Limit', '20')
-    .option('-o, --offset <n>', 'Offset', '0')
+    .option('-s, --skip <n>', 'Skip', '0')
     .action(async (opts) => {
       ensureLoggedIn();
 
       const res = await apiRequest<PaginatedResponse<AppItem>>(
-        `/apps?limit=${opts.limit}&offset=${opts.offset}`,
+        `/apps?limit=${opts.limit}&skip=${opts.skip}`,
       );
 
       if (!res.data?.length) {

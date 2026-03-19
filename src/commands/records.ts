@@ -5,7 +5,7 @@ import type { Command } from 'commander';
 interface PaginatedRecordsResponse {
   success: boolean;
   data: Array<{ id: number; data: Record<string, unknown> }>;
-  meta: { total: number; limit: number; offset: number; next_cursor?: string };
+  meta: { total: number; limit: number; skip: number; next_cursor?: string };
 }
 
 export function recordsCommand(program: Command): void {
