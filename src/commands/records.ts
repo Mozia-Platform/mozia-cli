@@ -8,10 +8,45 @@ interface PaginatedRecordsResponse {
   meta: { total: number; limit: number; skip: number; next_cursor?: string };
 }
 
+interface RecordResponse {
+  success: boolean;
+  data: { id: number; data: Record<string, unknown> };
+}
+
 export function recordsCommand(program: Command): void {
   const records = program
     .command('records')
     .description('Query and manage records');
+
+  records
+    .command('create')
+    .description('Create a record in a collection')
+    .requiredOption('-a, --app <id>', 'App ID')
+    .requiredOption('-c, --collection <id>', 'Collection ID')
+    .requiredOption('-d, --data <json>', 'Record data (JSON object)')
+    .action(async (opts) => {
+      ensureLoggedIn();
+
+      let data: Record<string, unknown>;
+      try {
+        data = JSON.parse(opts.data);
+      } catch {
+        console.error('Invalid --data JSON');
+        process.exit(1);
+      }
+
+      const res = await apiRequest<RecordResponse>(
+        `/apps/${opts.app}/collections/${opts.collection}/records`,
+        {
+          method: 'POST',
+          body: { data },
+        }
+      );
+
+      if (res.success && res.data) {
+        console.log(JSON.stringify(res.data, null, 2));
+      }
+    });
 
   records
     .command('query')

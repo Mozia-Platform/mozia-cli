@@ -7,10 +7,38 @@ interface CollectionResponse {
   data: { id: number; name: string; app_id: number };
 }
 
+interface PaginatedCollectionsResponse {
+  success: boolean;
+  data: Array<{ id: number; name: string; app_id: number }>;
+  meta: { total: number; limit: number; skip: number };
+}
+
 export function collectionsCommand(program: Command): void {
   const collections = program
     .command('collections')
     .description('Manage collections');
+
+  collections
+    .command('list')
+    .description('List collections for an app')
+    .requiredOption('-a, --app <id>', 'App ID')
+    .option('-l, --limit <n>', 'Limit', '20')
+    .option('-s, --skip <n>', 'Skip', '0')
+    .action(async (opts) => {
+      ensureLoggedIn();
+
+      const res = await apiRequest<PaginatedCollectionsResponse>(
+        `/apps/${opts.app}/collections?limit=${opts.limit}&skip=${opts.skip}`
+      );
+
+      if (!res.data?.length) {
+        console.log('No collections found.');
+        return;
+      }
+
+      console.log(JSON.stringify(res.data, null, 2));
+      console.log(`\nTotal: ${res.meta.total}`);
+    });
 
   collections
     .command('create')
