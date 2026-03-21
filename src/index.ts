@@ -9,6 +9,7 @@ import { collectionsCommand } from './commands/collections.js';
 import { recordsCommand } from './commands/records.js';
 import { pushCommand } from './commands/push.js';
 import { functionsCommand } from './commands/functions.js';
+import { keysCommand } from './commands/keys.js';
 import { ApiError } from './api.js';
 
 const program = new Command();
@@ -24,6 +25,7 @@ configCommand(program);
 appsCommand(program);
 collectionsCommand(program);
 recordsCommand(program);
+keysCommand(program);
 pushCommand(program);
 functionsCommand(program);
 

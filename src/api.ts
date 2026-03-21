@@ -4,6 +4,8 @@ export class ApiError extends Error {
   constructor(
     message: string,
     public status: number,
+    public code?: string,
+    public errors?: Record<string, string[]>,
     public body?: unknown,
   ) {
     super(message);
@@ -37,7 +39,9 @@ export async function apiRequest<T>(
 
   if (!res.ok) {
     const message = (body as { message?: string }).message ?? `Request failed: ${res.status}`;
-    throw new ApiError(message, res.status, body);
+    const code = (body as { code?: string }).code;
+    const errors = (body as { errors?: Record<string, string[]> }).errors;
+    throw new ApiError(message, res.status, code, errors, body);
   }
 
   return body as T;

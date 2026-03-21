@@ -28,10 +28,34 @@ mozia login
 mozia apps list
 ```
 
-3. Create a collection:
+3. Create an app from a template:
 
 ```bash
-mozia collections create --app 1 --name posts
+mozia apps create --name "My Blog" --template blog
+```
+
+4. List collections for the app:
+
+```bash
+mozia collections list --app 1
+```
+
+5. Create a record:
+
+```bash
+mozia records create --app 1 --collection 1 --data '{"title":"Hello Mozia","body":"First post"}'
+```
+
+6. Create an app key for SDK access:
+
+```bash
+mozia keys create --app 1 --type rest_api_key
+```
+
+7. Query records with filtering and cursor-aware pagination:
+
+```bash
+mozia records query --app 1 --collection 1 --limit 10 --skip 0 --order=-createdAt --include-total=false
 ```
 
 ## Commands
@@ -43,7 +67,12 @@ mozia collections create --app 1 --name posts
 | `mozia config show` | Display current config |
 | `mozia config set-server <url>` | Set server URL |
 | `mozia apps list` | List apps |
+| `mozia apps create` | Create an app, optionally with a template |
+| `mozia keys create` | Create an app key |
+| `mozia keys list` | List app keys |
+| `mozia collections list` | List collections for an app |
 | `mozia collections create` | Create a collection |
+| `mozia records create` | Create a record |
 | `mozia records query` | Query records |
 | `mozia push send` | Send push notification |
 

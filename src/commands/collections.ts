@@ -36,7 +36,13 @@ export function collectionsCommand(program: Command): void {
         return;
       }
 
-      console.log(JSON.stringify(res.data, null, 2));
+      console.table(
+        res.data.map((collection) => ({
+          id: collection.id,
+          name: collection.name,
+          app_id: collection.app_id,
+        })),
+      );
       console.log(`\nTotal: ${res.meta.total}`);
     });
 

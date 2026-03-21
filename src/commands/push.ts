@@ -29,10 +29,10 @@ export function pushCommand(program: Command): void {
       };
 
       if (opts.users) {
-        body.user_ids = opts.users.split(',').map((s) => parseInt(s.trim(), 10));
+        body.user_ids = opts.users.split(',').map((s: string) => parseInt(s.trim(), 10));
       }
       if (opts.channels) {
-        body.channels = opts.channels.split(',').map((s) => s.trim());
+        body.channels = opts.channels.split(',').map((s: string) => s.trim());
       }
 
       const res = await apiRequest<PushResponse>(`/apps/${opts.app}/push/send`, {
