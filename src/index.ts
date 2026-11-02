@@ -32,6 +32,17 @@ functionsCommand(program);
 program.parseAsync().catch((err: unknown) => {
   if (err instanceof ApiError) {
     console.error(err.message);
+
+    // Validation failures carry the per-field reason, which is the whole of the
+    // information — "Validation failed." on its own tells an operator nothing.
+    if (err.errors) {
+      for (const [field, messages] of Object.entries(err.errors)) {
+        for (const message of messages) {
+          console.error(`  ${field}: ${message}`);
+        }
+      }
+    }
+
     if (err.status === 401) {
       console.error('Run: mozia login');
     }

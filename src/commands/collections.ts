@@ -1,16 +1,69 @@
+import inquirer from 'inquirer';
 import { apiRequest } from '../api.js';
 import { loadConfig } from '../config.js';
 import type { Command } from 'commander';
 
+/** The record actions an app-user session can be granted on a collection. */
+const APP_USER_ACTIONS = ['create', 'read', 'update', 'delete'] as const;
+
+type AppUserAction = (typeof APP_USER_ACTIONS)[number];
+
+type PermissionMap = Partial<Record<AppUserAction, boolean>> | null;
+
+interface Collection {
+  id: number;
+  name: string;
+  app_id: number;
+  app_user_permissions?: PermissionMap;
+  public_key_permissions?: PermissionMap;
+}
+
 interface CollectionResponse {
   success: boolean;
-  data: { id: number; name: string; app_id: number };
+  data: Collection;
 }
 
 interface PaginatedCollectionsResponse {
   success: boolean;
-  data: Array<{ id: number; name: string; app_id: number }>;
+  data: Collection[];
   meta: { total: number; limit: number; skip: number };
+}
+
+/** Renders a permission map the way an operator reads it, not as raw JSON. */
+function describePermissions(permissions: PermissionMap | undefined): string {
+  if (permissions === undefined) return '(hidden)';
+  if (permissions === null) return 'none';
+
+  const granted = Object.entries(permissions)
+    .filter(([, value]) => value === true)
+    .map(([action]) => action);
+
+  return granted.length > 0 ? granted.join(',') : 'none';
+}
+
+function parseActions(raw: string): AppUserAction[] {
+  const actions = raw
+    .split(',')
+    .map((action) => action.trim().toLowerCase())
+    .filter((action) => action.length > 0);
+
+  if (actions.length === 0) {
+    throw new Error(`Specify at least one action: ${APP_USER_ACTIONS.join(', ')}.`);
+  }
+
+  for (const action of actions) {
+    if (!APP_USER_ACTIONS.includes(action as AppUserAction)) {
+      throw new Error(
+        `Unknown action "${action}". Valid actions: ${APP_USER_ACTIONS.join(', ')}.`,
+      );
+    }
+  }
+
+  return [...new Set(actions)] as AppUserAction[];
+}
+
+function buildMap(actions: AppUserAction[]): PermissionMap {
+  return Object.fromEntries(actions.map((action) => [action, true]));
 }
 
 export function collectionsCommand(program: Command): void {
@@ -41,6 +94,8 @@ export function collectionsCommand(program: Command): void {
           id: collection.id,
           name: collection.name,
           app_id: collection.app_id,
+          app_users: describePermissions(collection.app_user_permissions),
+          public_key: describePermissions(collection.public_key_permissions),
         })),
       );
       console.log(`\nTotal: ${res.meta.total}`);
@@ -65,6 +120,107 @@ export function collectionsCommand(program: Command): void {
 
       if (res.success && res.data) {
         console.log(`Created collection "${res.data.name}" (id: ${res.data.id})`);
+        console.log(
+          'No caller can reach its records yet. Grant access with: mozia collections permissions',
+        );
+      }
+    });
+
+  collections
+    .command('permissions')
+    .description('Show or change which callers may reach a collection\'s records')
+    .requiredOption('-a, --app <id>', 'App ID')
+    .requiredOption('-c, --collection <id>', 'Collection ID')
+    .option(
+      '--app-user <actions>',
+      `SET the actions signed-in app users may take, replacing the current set ` +
+        `(comma separated: ${APP_USER_ACTIONS.join(',')})`,
+    )
+    .option('--public-read', 'Let ANY holder of a public app key read this collection (replaces the current setting)')
+    .option('--revoke-app-user', 'Remove all app-user access')
+    .option('--revoke-public', 'Remove public app-key access')
+    .option('-y, --yes', 'Skip the confirmation prompt')
+    .action(async (opts) => {
+      ensureLoggedIn();
+
+      // Ids are interpolated into the request path, so a value like
+      // "1/../../apps/9/collections/3" would retarget the grant at another app's
+      // collection after URL normalisation. This is an admin command whose ids get
+      // pasted out of tickets; validate them before anything is written.
+      const appId = Number(opts.app);
+      const collectionId = Number(opts.collection);
+
+      if (!Number.isInteger(appId) || appId <= 0 || !Number.isInteger(collectionId) || collectionId <= 0) {
+        console.error('--app and --collection must each be a positive integer id.');
+        process.exit(1);
+      }
+
+      const path = `/apps/${appId}/collections/${collectionId}`;
+
+      if (opts.appUser !== undefined && opts.revokeAppUser) {
+        console.error('Choose one of --app-user or --revoke-app-user.');
+        process.exit(1);
+      }
+
+      if (opts.publicRead && opts.revokePublic) {
+        console.error('Choose one of --public-read or --revoke-public.');
+        process.exit(1);
+      }
+
+      const body: { app_user_permissions?: PermissionMap; public_key_permissions?: PermissionMap } = {};
+
+      if (opts.appUser !== undefined) {
+        try {
+          body.app_user_permissions = buildMap(parseActions(opts.appUser));
+        } catch (error) {
+          console.error(error instanceof Error ? error.message : String(error));
+          process.exit(1);
+        }
+      }
+
+      if (opts.revokeAppUser) body.app_user_permissions = null;
+      // Only `read` is ever sent: no public key type holds a write capability, and the
+      // server rejects a write action here rather than ignoring it.
+      if (opts.publicRead) body.public_key_permissions = { read: true };
+      if (opts.revokePublic) body.public_key_permissions = null;
+
+      // No flags: report the current state. The CLI could not show this at all before.
+      if (Object.keys(body).length === 0) {
+        const current = await apiRequest<CollectionResponse>(path);
+
+        console.log(`Collection "${current.data.name}" (id: ${current.data.id})`);
+        console.log(`  app users:  ${describePermissions(current.data.app_user_permissions)}`);
+        console.log(`  public key: ${describePermissions(current.data.public_key_permissions)}`);
+        console.log(
+          '\nNothing is granted by default. Use --app-user / --public-read to change it.',
+        );
+        return;
+      }
+
+      if (opts.publicRead && !opts.yes) {
+        const { confirmed } = await inquirer.prompt<{ confirmed: boolean }>([
+          {
+            type: 'confirm',
+            name: 'confirmed',
+            message:
+              'Public app keys ship inside browsers and app binaries, so anyone can extract one. ' +
+              'Every record in this collection without a read ACL becomes world-readable. Continue?',
+            default: false,
+          },
+        ]);
+
+        if (!confirmed) {
+          console.log('Aborted. Nothing was changed.');
+          return;
+        }
+      }
+
+      const res = await apiRequest<CollectionResponse>(path, { method: 'PUT', body });
+
+      if (res.success && res.data) {
+        console.log(`Updated "${res.data.name}" (id: ${res.data.id})`);
+        console.log(`  app users:  ${describePermissions(res.data.app_user_permissions)}`);
+        console.log(`  public key: ${describePermissions(res.data.public_key_permissions)}`);
       }
     });
 }
