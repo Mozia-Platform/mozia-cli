@@ -1,0 +1,93 @@
+name: ci
+
+on:
+  push:
+    branches:
+      - main
+      - develop
+      - 'phase-0/**'
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    name: Install, typecheck, build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      # `npm ci`, not `npm install`: it fails when the lockfile disagrees with the
+      # manifest instead of quietly resolving something else, which is the whole point
+      # of having a lockfile in CI.
+      - name: Clean install from the lockfile
+        run: npm ci
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Build
+        run: npm run build
+
+      - name: The built CLI runs
+        run: |
+          node dist/index.js --version
+          node dist/index.js --help > /dev/null
+
+      # The command that grants collection access is the one an operator reaches for
+      # during the permissions migration. If its flags stop being registered, the
+      # migration runbook stops working and nothing else here would catch it.
+      - name: The permissions command is wired up
+        run: |
+          help=$(node dist/index.js collections permissions --help)
+          echo "$help"
+          for flag in --app --collection --app-user --public-read --revoke-app-user --revoke-public --yes; do
+            if ! grep -q -- "$flag" <<< "$help"; then
+              echo "::error::collections permissions is missing $flag"
+              exit 1
+            fi
+          done
+
+      - name: Public-key write grants are refused client-side
+        run: |
+          # Only `read` is ever sent for a public key. If that ever changes, the server
+          # would refuse it with a 422 -- but the CLI should not be constructing it.
+          if grep -rn "public_key_permissions" src/ | grep -E "create|update|delete" ; then
+            echo "::error::the CLI builds a public-key write grant"
+            exit 1
+          fi
+          echo "ok: the CLI only ever sends public_key_permissions.read"
+
+  package:
+    name: Package contents
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - run: npm ci
+      - run: npm run build
+
+      - name: Pack and inspect the tarball
+        run: |
+          npm pack --silent
+          tarball=$(ls mozia-cli-*.tgz 2>/dev/null || ls *.tgz | head -1)
+          tar -tzf "$tarball" | sort
+          if ! tar -tzf "$tarball" | grep -qx "package/dist/index.js"; then
+            echo "::error::dist/index.js is missing from the published tarball"
+            exit 1
+          fi
