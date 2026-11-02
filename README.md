@@ -34,10 +34,20 @@ mozia apps list
 mozia apps create --name "My Blog" --template blog
 ```
 
-4. List collections for the app:
+4. List collections for the app, and see who may reach each one:
 
 ```bash
 mozia collections list --app 1
+```
+
+5. Open a collection — nothing is readable or writable until you do:
+
+```bash
+# signed-in app users
+mozia collections permissions --app 1 --collection 1 --app-user create,read
+
+# or readable by anyone holding a public app key
+mozia collections permissions --app 1 --collection 1 --public-read
 ```
 
 5. Create a record:
@@ -72,6 +82,7 @@ mozia records query --app 1 --collection 1 --limit 10 --skip 0 --order=-createdA
 | `mozia keys list` | List app keys |
 | `mozia collections list` | List collections for an app |
 | `mozia collections create` | Create a collection |
+| `mozia collections permissions` | Show or change which callers may reach a collection's records |
 | `mozia records create` | Create a record |
 | `mozia records query` | Query records |
 | `mozia push send` | Send push notification |
