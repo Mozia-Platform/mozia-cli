@@ -22,7 +22,8 @@
     "prepublishOnly": "npm run build",
     "build": "tsup src/index.ts --format esm --clean",
     "dev": "tsup src/index.ts --format esm --watch",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "test": "npm run build && node scripts/run-tests.mjs"
   },
   "keywords": [
     "mozia",

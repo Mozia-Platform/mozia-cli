@@ -39,6 +39,12 @@ jobs:
       - name: Build
         run: npm run build
 
+      # The suite runs the packaged entry point as a child process and asserts exit
+      # codes. The runner refuses to report success on an empty collection, so deleting
+      # the tests fails the build instead of silently passing it.
+      - name: Tests
+        run: npm test
+
       - name: The built CLI runs
         run: |
           node dist/index.js --version
