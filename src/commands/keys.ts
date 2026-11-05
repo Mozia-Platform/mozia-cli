@@ -16,7 +16,7 @@ interface AppKeyItem {
 interface KeyListResponse {
   success: boolean;
   data: AppKeyItem[];
-  meta: { total: number; limit: number; skip: number };
+  meta?: { total: number; limit: number; skip: number } | null;
 }
 
 interface KeyCreateResponse {
@@ -68,7 +68,7 @@ export function keysCommand(program: Command): void {
           expires_at: key.expires_at ?? '-',
         })),
       );
-      console.log(`Total: ${response.meta.total}`);
+      console.log(`Total: ${response.meta?.total ?? '-'}`);
     });
 
   keys

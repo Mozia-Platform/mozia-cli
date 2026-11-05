@@ -5,7 +5,7 @@ import type { Command } from 'commander';
 interface PaginatedRecordsResponse {
   success: boolean;
   data: Array<{ id: number; data: Record<string, unknown> }>;
-  meta: { total?: number; limit: number; skip: number; next_cursor?: string; prev_cursor?: string };
+  meta?: { total?: number; limit: number; skip: number; next_cursor?: string; prev_cursor?: string } | null;
 }
 
 interface RecordResponse {
@@ -95,7 +95,7 @@ export function recordsCommand(program: Command): void {
 
       console.log(JSON.stringify(res.data, null, 2));
       console.log(
-        `\nTotal: ${res.meta.total ?? '-'} | Next cursor: ${res.meta.next_cursor ?? '-'} | Prev cursor: ${res.meta.prev_cursor ?? '-'}`
+        `\nTotal: ${res.meta?.total ?? '-'} | Next cursor: ${res.meta?.next_cursor ?? '-'} | Prev cursor: ${res.meta?.prev_cursor ?? '-'}`
       );
     });
 }

@@ -26,7 +26,7 @@ interface CollectionResponse {
 interface PaginatedCollectionsResponse {
   success: boolean;
   data: Collection[];
-  meta: { total: number; limit: number; skip: number };
+  meta?: { total: number; limit: number; skip: number } | null;
 }
 
 /** Renders a permission map the way an operator reads it, not as raw JSON. */
@@ -98,7 +98,7 @@ export function collectionsCommand(program: Command): void {
           public_key: describePermissions(collection.public_key_permissions),
         })),
       );
-      console.log(`\nTotal: ${res.meta.total}`);
+      console.log(`\nTotal: ${res.meta?.total ?? '-'}`);
     });
 
   collections
