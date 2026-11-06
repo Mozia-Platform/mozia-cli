@@ -1,4 +1,19 @@
-# mozia-cli
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset=".github/assets/mozia-wordmark-panel.png">
+    <img src=".github/assets/mozia-wordmark.png" alt="Mozia" width="320">
+  </picture>
+</p>
+
+<p align="center">
+  <strong>Your Backend. Your Database. Your Hosting.</strong>
+</p>
+
+<p align="center">Command-line interface for Mozia — apps, keys, collections and records from a terminal.</p>
+
+---
+
+> **Availability.** On npm at **0.1.0**, matching this branch. Later work lives on the stabilization branch and is not published.
 
 Mozia Platform CLI for developer workflows and CI/CD.
 
