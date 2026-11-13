@@ -1,12 +1,13 @@
 # Changelog
 
-All notable changes to `@mozia/cli` are documented here. Pre-1.0, a breaking change bumps the
+All notable changes to `mozia-cli` are documented here. Pre-1.0, a breaking change bumps the
 **minor** version.
 
 ## [0.2.0] — unreleased
 
-**Not published.** This release must reach operators *before* they run the collection permissions
-migration: until it does, the only way to open a collection is a hand-written `curl`.
+**Not published.** npm has `mozia-cli@0.1.0`, which does not include `collections permissions`.
+This release must reach operators *before* they run the collection permissions migration: until
+it does, the only way to open a collection is a hand-written `curl`, or this CLI built from source.
 
 ### Added
 
@@ -39,4 +40,18 @@ migration: until it does, the only way to open a collection is a hand-written `c
 
 ### Server requirement
 
-Needs a server with the collection permission model (FIX-02B / FIX-02B.1).
+Needs a server with the collection permission model (FIX-02B / FIX-02B.1), such as Mozia Core 1.0
+(`v1.0.0-rc1`). On Core 1.0, `push send` is refused (501, push is not available) and
+`functions deploy` is refused (Cloud Code is disabled); both exit 1 and change nothing.
+
+### Known limitations
+
+- `--app` and `--collection` accept any value JavaScript reads as a positive integer, so `0x1` and
+  `1e0` are taken as `1`. Path traversal and non-integers are still refused before any request.
+- `--public-read` without `--yes` and without a terminal cannot be confirmed: the command is
+  interrupted (no message, non-zero exit) and nothing is written. Scripts must pass `--yes`.
+
+### Tests
+
+- `test/permissions-contract.test.js` asserts the exact method, path and body that
+  `collections permissions` sends for every flag, and that refused input sends nothing.
