@@ -6,7 +6,7 @@ import type { Command } from 'commander';
 interface PaginatedResponse<T> {
   success: boolean;
   data: T[];
-  meta: { total: number; limit: number; skip: number };
+  meta?: { total: number; limit: number; skip: number } | null;
 }
 
 interface AppItem {
@@ -56,7 +56,7 @@ export function appsCommand(program: Command): void {
           description: a.description ?? '-',
         })),
       );
-      console.log(`Total: ${res.meta.total}`);
+      console.log(`Total: ${res.meta?.total ?? '-'}`);
     });
 
   apps
