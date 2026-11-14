@@ -47,6 +47,23 @@ function run(args, { input } = {}) {
   });
 }
 
+// The same, on a pseudo-terminal, typing `answer` at the prompt. The CLI only prompts on a
+// real terminal, so this is the only way to exercise an interactive answer.
+const PTY = join(ROOT, 'test', 'helpers', 'pty-run.py');
+function runOnTerminal(args, answer) {
+  return new Promise((resolve) => {
+    const child = spawn('python3', [PTY, answer, process.execPath, ENTRY, ...args], {
+      env: { ...process.env, MOZIA_CONFIG_DIR: CONFIG_DIR, NO_COLOR: '1' },
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+    let stdout = '';
+    child.stdout.on('data', (d) => (stdout += d));
+    child.stderr.on('data', (d) => (stdout += d));
+    child.on('error', (error) => resolve({ code: null, stdout: `could not start python3: ${error.message}` }));
+    child.on('close', (code) => resolve({ code, stdout }));
+  });
+}
+
 // A stub Core: GET returns the stored maps, PUT stores what it is sent and echoes it back,
 // unless `reply` overrides the response.
 async function core({ reply } = {}) {
@@ -137,14 +154,33 @@ test('the dashboard token is sent as a bearer token, asking for JSON', async () 
   assert.equal(puts(s.requests)[0].accept, 'application/json');
 });
 
-for (const [app, collection] of [['abc', '7'], ['0', '7'], ['-1', '7'], ['1/../2', '7'], ['1', '1.5']]) {
-  test(`--app "${app}" --collection "${collection}" is refused before any request`, async () => {
+// Canonical positive decimal ids only. Each of these is something Number() used to accept
+// or round (0x1, 1e0, 1.0, padding, 2^53 + 1), or is plainly not an id.
+const REJECTED_IDS = ['0', '-1', '1.5', '1.0', '1e0', '0x1', '0b1', '+1', '01', ' 7', '7 ', '7\n',
+  'abc', '', '1/../2', '9007199254740992', '9007199254740993'];
+for (const raw of REJECTED_IDS) {
+  for (const flag of ['--app', '--collection']) {
+    test(`${flag} ${JSON.stringify(raw)} is refused before any request`, async () => {
+      const s = await core();
+      const args = flag === '--app'
+        ? ['collections', 'permissions', '--app', raw, '--collection', '7', '--app-user', 'read']
+        : ['collections', 'permissions', '--app', '1', '--collection', raw, '--app-user', 'read'];
+      const r = await run(args);
+      s.close();
+      assert.equal(r.code, 1);
+      assert.match(r.stderr, new RegExp(`${flag} must be a positive whole number`));
+      assert.equal(s.requests.length, 0);
+    });
+  }
+}
+
+for (const id of ['1', '42', '123456', '9007199254740991']) {
+  test(`id ${id} is accepted and used exactly`, async () => {
     const s = await core();
-    const r = await run(['collections', 'permissions', '--app', app, '--collection', collection, '--app-user', 'read']);
+    const r = await run(['collections', 'permissions', '--app', id, '--collection', id]);
     s.close();
-    assert.equal(r.code, 1);
-    assert.match(r.stderr, /positive integer/);
-    assert.equal(s.requests.length, 0);
+    assert.equal(r.code, 0);
+    assert.deepEqual(s.requests.map((q) => `${q.method} ${q.url}`), [`GET /api/apps/${id}/collections/${id}`]);
   });
 }
 
@@ -168,32 +204,44 @@ test('conflicting grant and revoke flags are refused before any request', async 
   assert.equal(s.requests.length, 0);
 });
 
-test('--public-read answered "n" writes nothing', async () => {
+test('on a terminal, --public-read answered "n" writes nothing', async () => {
   const s = await core();
-  const r = await run(perms('--public-read'), { input: 'n\n' });
+  const r = await runOnTerminal(perms('--public-read'), 'n\r');
   s.close();
-  assert.equal(r.code, 0);
-  assert.match(r.stdout, /Aborted/);
+  assert.equal(r.code, 0, r.stdout);
+  assert.match(r.stdout, /Aborted\. Nothing was changed\./);
   assert.equal(puts(s.requests).length, 0);
 });
 
-test('--public-read answered "y" grants read', async () => {
+test('on a terminal, --public-read answered "y" grants read', async () => {
   const s = await core();
-  const r = await run(perms('--public-read'), { input: 'y\n' });
+  const r = await runOnTerminal(perms('--public-read'), 'y\r');
   s.close();
-  assert.equal(r.code, 0);
+  assert.equal(r.code, 0, r.stdout);
+  assert.equal(puts(s.requests).length, 1);
   assert.deepEqual(puts(s.requests)[0].body, { public_key_permissions: { read: true } });
 });
 
-// Fails closed: with no terminal the prompt cannot be answered and nothing is written. The
-// exit is currently an interrupt rather than a clean exit 1 with a message; the assertion is
-// deliberately only "not success, nothing sent" so it holds before and after that is fixed.
-test('--public-read without --yes and with no stdin writes nothing and does not report success', async () => {
+// No terminal and no --yes: refused before any request, whether stdin is closed or carries
+// an answer. A piped "y" is not a person confirming.
+for (const [label, input] of [['closed stdin', undefined], ['a piped "y"', 'y\n']]) {
+  test(`--public-read without --yes and with ${label} is refused and sends nothing`, async () => {
+    const s = await core();
+    const r = await run(perms('--public-read'), { input });
+    s.close();
+    assert.equal(r.code, 1);
+    assert.match(r.stderr, /no terminal to ask on/);
+    assert.match(r.stderr, /pass --yes deliberately/);
+    assert.equal(s.requests.length, 0);
+  });
+}
+
+test('--public-read --yes needs no terminal', async () => {
   const s = await core();
-  const r = await run(perms('--public-read'));
+  const r = await run(perms('--public-read', '--yes'));
   s.close();
-  assert.notEqual(r.code, 0);
-  assert.equal(puts(s.requests).length, 0);
+  assert.equal(r.code, 0);
+  assert.deepEqual(puts(s.requests)[0].body, { public_key_permissions: { read: true } });
 });
 
 test('a 422 from Core exits 1 and prints the per-field reason', async () => {

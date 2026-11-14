@@ -147,13 +147,8 @@ export function collectionsCommand(program: Command): void {
       // "1/../../apps/9/collections/3" would retarget the grant at another app's
       // collection after URL normalisation. This is an admin command whose ids get
       // pasted out of tickets; validate them before anything is written.
-      const appId = Number(opts.app);
-      const collectionId = Number(opts.collection);
-
-      if (!Number.isInteger(appId) || appId <= 0 || !Number.isInteger(collectionId) || collectionId <= 0) {
-        console.error('--app and --collection must each be a positive integer id.');
-        process.exit(1);
-      }
+      const appId = parseId('--app', opts.app);
+      const collectionId = parseId('--collection', opts.collection);
 
       const path = `/apps/${appId}/collections/${collectionId}`;
 
@@ -198,6 +193,15 @@ export function collectionsCommand(program: Command): void {
       }
 
       if (opts.publicRead && !opts.yes) {
+        // The confirmation is what stands between a mistyped id and a world-readable
+        // collection, so a person has to give it. Without a terminal nobody can: refuse
+        // rather than take an answer from a pipe or be killed mid-prompt.
+        if (!process.stdin.isTTY) {
+          console.error('--public-read needs confirmation, and there is no terminal to ask on.');
+          console.error('Nothing was changed. To grant public read from a script, pass --yes deliberately.');
+          process.exit(1);
+        }
+
         const { confirmed } = await inquirer.prompt<{ confirmed: boolean }>([
           {
             type: 'confirm',
@@ -223,6 +227,21 @@ export function collectionsCommand(program: Command): void {
         console.log(`  public key: ${describePermissions(res.data.public_key_permissions)}`);
       }
     });
+}
+
+/**
+ * A canonical positive decimal id, or exit. `Number()` alone also took `0x1`, `1e0`,
+ * `1.0` and padded values as ids, and rounded past 2^53 to a different one.
+ */
+function parseId(flag: string, raw: unknown): number {
+  const id = typeof raw === 'string' && /^[1-9][0-9]*$/.test(raw) ? Number(raw) : NaN;
+
+  if (!Number.isSafeInteger(id)) {
+    console.error(`${flag} must be a positive whole number, such as 42 (got ${JSON.stringify(raw)}).`);
+    process.exit(1);
+  }
+
+  return id;
 }
 
 function ensureLoggedIn(): void {
