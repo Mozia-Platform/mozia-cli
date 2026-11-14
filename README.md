@@ -118,8 +118,10 @@ Run `mozia --help` or `mozia <command> --help` for full options.
   `read`). The other audience is left untouched. `--revoke-*` closes that audience again.
 - Public app keys can only be granted `read`; the server refuses write access with 422.
 - Server-side keys (`rest_api_key`, `master_key`) are not affected by either map.
-- In scripts, pass `--yes` with `--public-read`. Without a terminal the confirmation cannot be
-  answered: the command is interrupted and nothing is written.
+- `--public-read` asks for confirmation on a terminal. Without one (CI, cron, a pipe) it refuses,
+  exits 1 and writes nothing; pass `--yes` deliberately in scripts. A piped `y` is not accepted.
+- `--app` and `--collection` take plain positive whole numbers (`42`); anything else is refused
+  before a request is made.
 
 ## Configuration
 

@@ -33,9 +33,13 @@ it does, the only way to open a collection is a hand-written `curl`, or this CLI
 - Validation failures print their per-field reason. `Validation failed.` on its own told an
   operator nothing, and for a refused public write grant the field message is the whole of the
   information.
-- `--app` and `--collection` are validated as positive integers before anything is written. They
-  are interpolated into the request path, so a pasted value like `1/../../apps/9` would otherwise
-  retarget the write at another app's collection after URL normalisation.
+- `--app` and `--collection` must be canonical positive decimal integers, checked before anything
+  is sent. They are interpolated into the request path, so a pasted value like `1/../../apps/9`
+  would otherwise retarget the write at another app's collection after URL normalisation; `0x1`,
+  `1e0`, `1.0`, `+1`, `01`, padded values and ids above 2^53 − 1 are refused too.
+- `--public-read` without `--yes` and without a terminal exits 1 with a message and sends nothing.
+  It used to sit at a prompt nobody could answer and end on an interrupt; a piped answer is not
+  accepted as confirmation.
 - An empty `--app-user ""` is rejected rather than silently ignored.
 
 ### Server requirement
@@ -44,14 +48,9 @@ Needs a server with the collection permission model (FIX-02B / FIX-02B.1), such 
 (`v1.0.0-rc1`). On Core 1.0, `push send` is refused (501, push is not available) and
 `functions deploy` is refused (Cloud Code is disabled); both exit 1 and change nothing.
 
-### Known limitations
-
-- `--app` and `--collection` accept any value JavaScript reads as a positive integer, so `0x1` and
-  `1e0` are taken as `1`. Path traversal and non-integers are still refused before any request.
-- `--public-read` without `--yes` and without a terminal cannot be confirmed: the command is
-  interrupted (no message, non-zero exit) and nothing is written. Scripts must pass `--yes`.
-
 ### Tests
 
 - `test/permissions-contract.test.js` asserts the exact method, path and body that
-  `collections permissions` sends for every flag, and that refused input sends nothing.
+  `collections permissions` sends for every flag, and that refused ids, refused actions, a declined
+  prompt and a missing terminal send nothing. The interactive answers run on a pseudo-terminal
+  (`test/helpers/pty-run.py`, needs `python3`), because the command no longer prompts on a pipe.
