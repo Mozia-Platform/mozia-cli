@@ -19,6 +19,83 @@ executors:
       - image: cimg/node:22.23.4
     resource_class: small
 
+commands:
+  # node:test's JUnit reporter writes top-level tests as <testcase> directly under
+  # <testsuites>; CircleCI accepts only <testsuite> there ("invalid testsuites element:
+  # testcase") and stores no results. Wrap each run of top-level testcases in a <testsuite>,
+  # moving the original elements unchanged, and fail unless the result agrees with TAP.
+  junit-for-circleci:
+    parameters:
+      junit:
+        type: string
+      tap:
+        type: string
+    steps:
+      - run:
+          name: JUnit for CircleCI (top-level testcases wrapped, counts checked against TAP)
+          when: always
+          command: |
+            set -euo pipefail
+            python3 - "<< parameters.junit >>" "<< parameters.tap >>" \<<'PY'
+            import os, re, shutil, sys
+            import xml.etree.ElementTree as ET
+            junit, tap = sys.argv[1], sys.argv[2]
+            def fail(msg):
+                print(f"junit: {msg}"); sys.exit(1)
+            if not os.path.isfile(junit) or os.path.getsize(junit) == 0:
+                fail(f"no JUnit report at {junit}")
+            raw = os.path.join("test-results", "junit-raw", os.path.basename(junit))
+            os.makedirs(os.path.dirname(raw), exist_ok=True)
+            shutil.move(junit, raw)
+            def load(path):
+                try:
+                    return ET.parse(path, ET.XMLParser(target=ET.TreeBuilder(insert_comments=True))).getroot()
+                except ET.ParseError as e:
+                    fail(f"{path} is not well-formed XML: {e}")
+            src = load(raw)
+            if src.tag != "testsuites":
+                fail(f"unexpected root <{src.tag}>")
+            out = ET.Element("testsuites", src.attrib)
+            suite, wrapped, suites = None, 0, 0
+            for child in list(src):
+                if child.tag == "testcase":
+                    if suite is None:
+                        suites += 1
+                        suite = ET.SubElement(out, "testsuite", {"name": "node:test" if suites == 1 else f"node:test #{suites}"})
+                    suite.append(child)
+                    wrapped += 1
+                else:
+                    suite = None
+                    out.append(child)
+            for s in out.iter("testsuite"):
+                if s.get("tests") is None:
+                    cases = s.findall("testcase")
+                    s.set("tests", str(len(cases)))
+                    s.set("failures", str(sum(1 for c in cases if c.find("failure") is not None)))
+                    s.set("errors", "0")
+                    s.set("skipped", str(sum(1 for c in cases if c.find("skipped") is not None)))
+                    s.set("time", f"{sum(float(c.get('time', 0)) for c in cases):.6f}")
+            ET.ElementTree(out).write(junit, encoding="utf-8", xml_declaration=True)
+            before, after = list(load(raw).iter("testcase")), list(load(junit).iter("testcase"))
+            if [ET.tostring(c) for c in before] != [ET.tostring(c) for c in after]:
+                fail("testcases differ between the raw and the wrapped report")
+            if any(c.tag == "testcase" for c in load(junit)):
+                fail("a testcase is still directly under <testsuites>")
+            counts = {}
+            for line in open(tap, encoding="utf-8", errors="replace"):
+                m = re.match(r"# (tests|fail|cancelled|skipped|todo) (\d+)\s*$", line)
+                if m:
+                    counts[m.group(1)] = int(m.group(2))
+            if "tests" not in counts:
+                fail(f"no TAP summary in {tap}")
+            failed = sum(1 for c in after if c.find("failure") is not None)
+            skipped = sum(1 for c in after if c.find("skipped") is not None)
+            want = (counts["tests"], counts.get("fail", 0) + counts.get("cancelled", 0), counts.get("skipped", 0) + counts.get("todo", 0))
+            print(f"junit: {len(after)} testcases, {failed} failed, {skipped} skipped; TAP: {want[0]} tests, {want[1]} failed or cancelled, {want[2]} skipped or todo; {wrapped} top-level testcases wrapped in {suites} testsuite(s)")
+            if (len(after), failed, skipped) != want:
+                fail("the JUnit report does not match the TAP summary")
+            PY
+
 jobs:
   cli-checks:
     executor: node
@@ -61,6 +138,9 @@ jobs:
             NODE_OPTIONS="--test-reporter=tap --test-reporter-destination=stdout --test-reporter=junit --test-reporter-destination=test-results/node/junit.xml" \
               npm test 2>&1 | tee test-results/tests.txt
             exit ${PIPESTATUS[0]}
+      - junit-for-circleci:
+          junit: test-results/node/junit.xml
+          tap: test-results/tests.txt
       - run:
           name: Suite summary (at least 89 tests, none skipped, terminal tests ran)
           when: always
