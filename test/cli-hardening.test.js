@@ -489,7 +489,7 @@ test('push --help and functions --help say they are unavailable on Mozia Core 1.
 });
 
 test('push send surfaces Core\'s 501 PUSH_UNAVAILABLE clearly, exit 1', async () => {
-  const s = await core({ 'POST /api/apps/1/push/send': [501, { success: false, message: 'Push notifications are not available in this release.', code: 'PUSH_UNAVAILABLE' }] });
+  const s = await core({ 'POST /api/apps/1/push/send': [501, { success: false, message: 'Push delivery is not available in Mozia Core 1.0. No notification was queued.', code: 'PUSH_UNAVAILABLE' }] });
   const dir = freshDir();
   seed(dir, { serverURL: s.url, token: TOKEN });
   const r = await run(['push', 'send', '-a', '1', '-t', 'T', '-b', 'B', '-u', '4,5', '-C', 'news'], { dir });
@@ -507,7 +507,7 @@ test('functions deploy surfaces Core\'s 503 CLOUD_CODE_DISABLED clearly, exit 1'
   writeFileSync(join(fnDir, 'hello.php'), '<?php return 1;');
   const s = await core({
     'GET /api/apps/1/functions': [200, { success: true, data: [] }],
-    'POST /api/apps/1/functions': [503, { success: false, message: 'Cloud Code execution is disabled on this server.', code: 'CLOUD_CODE_DISABLED' }],
+    'POST /api/apps/1/functions': [503, { success: false, message: 'Cloud Code execution is disabled until an isolated runtime is available.', code: 'CLOUD_CODE_DISABLED' }],
   });
   const dir = freshDir();
   seed(dir, { serverURL: s.url, token: TOKEN });

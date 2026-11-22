@@ -41,6 +41,38 @@ it does, the only way to open a collection is a hand-written `curl`, or this CLI
   It used to sit at a prompt nobody could answer and end on an interrupt; a piped answer is not
   accepted as confirmation.
 - An empty `--app-user ""` is rejected rather than silently ignored.
+- Every other command also validates `--app` / `--collection` before sending anything:
+  `records create -a '1/../../apps/9/collections/3'` was still sent to app 9. `--limit`, `--skip`
+  and `push send --users` are validated too.
+- `login` keeps the stored server when `--server` is not given (it used to reset it to
+  `http://localhost:8000`), and stores the server only after the login succeeded. It accepts
+  `--password-stdin` and `MOZIA_EMAIL` / `MOZIA_PASSWORD`, and never prompts without a terminal.
+- An unreachable server prints one line naming the URL and exits 3; it used to end in an
+  uncaught `TypeError: fetch failed` stack trace. Requests time out after 30 s
+  (`MOZIA_TIMEOUT_MS`).
+- Errors print Core's error code and HTTP status. `push send` and `functions deploy` explain
+  Core 1.0's 501 `PUSH_UNAVAILABLE` / 503 `CLOUD_CODE_DISABLED`, and their `--help` says the
+  feature is not available on Mozia Core 1.0.
+- `functions deploy -p /absolute/path` works (it was joined onto the current directory).
+- `keys create` gives a header hint that matches the key type.
+- `records create --data` must be a JSON object; `--cursor-direction` must be `after` or `before`.
+- A response without a JSON body, or an error with a null message, is reported instead of crashing.
+
+### Security
+
+- The token file is private and written safely: `~/.mozia` 0700, `config.json` 0600, both created
+  with those modes; writes go to an `O_EXCL|O_NOFOLLOW` temp file that is fsync-ed and renamed, so
+  there is no partial file and no backup copy. A file or directory that others can read is
+  restricted with a warning; a symbolic link, another user's file or a directory that cannot be
+  secured is refused (exit 4) and nothing is written. 0.2.0 before this change wrote the token
+  0644 in a 0755 directory. Windows: the user-profile directory is used and a notice says ACLs are
+  not changed.
+- The token is never printed: `config show` shows only its length (it used to show the first 10
+  characters), and error output is redacted.
+- `config set-server` to a different server drops the stored token instead of sending it there.
+- `logout` says that Core 1.0 cannot revoke the token server-side.
+- `login` warns about `--password` on the command line and about plain `http://` to a
+  non-loopback host.
 
 ### Licence
 
@@ -54,9 +86,16 @@ it does, the only way to open a collection is a hand-written `curl`, or this CLI
 
 ### Server requirement
 
-Needs a server with the collection permission model (FIX-02B / FIX-02B.1), such as Mozia Core 1.0
-(`v1.0.0-rc1`). On Core 1.0, `push send` is refused (501, push is not available) and
-`functions deploy` is refused (Cloud Code is disabled); both exit 1 and change nothing.
+Needs a server with the collection permission model (FIX-02B / FIX-02B.1), such as Mozia Core
+1.0.0. On Core 1.0, `push send` is refused (501 `PUSH_UNAVAILABLE`) and `functions deploy` is
+refused (503 `CLOUD_CODE_DISABLED`); both exit 1 and change nothing. CLI tokens issued by
+`POST /api/cli/token` do not expire and cannot be revoked through the API on Core 1.0.
+
+### Exit codes
+
+0 done; 1 refused by the server or invalid input; 3 server unreachable; 4 credentials could not be
+stored safely. Before this release every failure exited 1 (an unreachable server with a stack
+trace).
 
 ### Tests
 
