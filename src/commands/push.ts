@@ -1,5 +1,6 @@
 import { apiRequest } from '../api.js';
 import { loadConfig } from '../config.js';
+import { parseId, parseIdList } from '../validate.js';
 import type { Command } from 'commander';
 
 interface PushResponse {
@@ -7,35 +8,42 @@ interface PushResponse {
   data: { queued: number; message: string };
 }
 
+const UNAVAILABLE =
+  '\nNot available on Mozia Core 1.0: the server answers 501 PUSH_UNAVAILABLE and queues\n' +
+  'nothing. The command is kept for servers that provide push; on Core 1.0 it exits 1.';
+
 export function pushCommand(program: Command): void {
   const push = program
     .command('push')
-    .description('Send push notifications');
+    .description('Send push notifications (not available on Mozia Core 1.0)')
+    .addHelpText('after', UNAVAILABLE);
 
   push
     .command('send')
-    .description('Send a push notification')
+    .description('Send a push notification (not available on Mozia Core 1.0: 501 PUSH_UNAVAILABLE)')
     .requiredOption('-a, --app <id>', 'App ID')
     .requiredOption('-t, --title <title>', 'Notification title')
     .requiredOption('-b, --body <body>', 'Notification body')
     .option('-u, --users <ids>', 'Comma-separated user IDs')
     .option('-C, --channels <channels>', 'Comma-separated channel names')
+    .addHelpText('after', UNAVAILABLE)
     .action(async (opts) => {
       ensureLoggedIn();
 
+      const appId = parseId('--app', opts.app);
       const body: Record<string, unknown> = {
         title: opts.title,
         body: opts.body,
       };
 
       if (opts.users) {
-        body.user_ids = opts.users.split(',').map((s: string) => parseInt(s.trim(), 10));
+        body.user_ids = parseIdList('--users', opts.users);
       }
       if (opts.channels) {
         body.channels = opts.channels.split(',').map((s: string) => s.trim());
       }
 
-      const res = await apiRequest<PushResponse>(`/apps/${opts.app}/push/send`, {
+      const res = await apiRequest<PushResponse>(`/apps/${appId}/push/send`, {
         method: 'POST',
         body,
       });
