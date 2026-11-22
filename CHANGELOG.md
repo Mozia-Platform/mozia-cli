@@ -42,6 +42,16 @@ it does, the only way to open a collection is a hand-written `curl`, or this CLI
   accepted as confirmation.
 - An empty `--app-user ""` is rejected rather than silently ignored.
 
+### Licence
+
+- The package metadata now says **Apache-2.0** (`package.json`, the lockfile root and the README),
+  matching the LICENSE file the repository has carried since its first commit, which is now the
+  byte-identical standard Apache License 2.0 text. A `NOTICE` file is added and shipped, and
+  `author`, `engines` (Node >= 20) and the shipped `files` are declared.
+- `mozia-cli@0.1.0` on npm was published with `"license": "MIT"` in its manifest (and "MIT" in
+  its README) while its tarball contained the Apache-2.0 LICENSE. That published version is not
+  relabelled or altered by this release.
+
 ### Server requirement
 
 Needs a server with the collection permission model (FIX-02B / FIX-02B.1), such as Mozia Core 1.0

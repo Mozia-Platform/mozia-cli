@@ -2,21 +2,29 @@
   "name": "mozia-cli",
   "version": "0.2.0",
   "description": "Mozia Platform CLI for developer workflows",
+  "author": "Mokhlas Hussein <contact@imokhles.com>",
+  "license": "Apache-2.0",
   "type": "module",
   "bin": {
     "mozia": "./dist/index.js"
   },
   "files": [
     "dist",
-    "README.md"
+    "README.md",
+    "CHANGELOG.md",
+    "LICENSE",
+    "NOTICE"
   ],
   "repository": {
     "type": "git",
-    "url": "https://github.com/Mozia-Platform/mozia-cli.git"
+    "url": "git+https://github.com/Mozia-Platform/mozia-cli.git"
   },
   "homepage": "https://github.com/Mozia-Platform/mozia-cli#readme",
   "bugs": {
     "url": "https://github.com/Mozia-Platform/mozia-cli/issues"
+  },
+  "engines": {
+    "node": ">=20"
   },
   "scripts": {
     "prepublishOnly": "npm run build",
@@ -31,7 +39,6 @@
     "mbaas",
     "cli"
   ],
-  "license": "MIT",
   "dependencies": {
     "commander": "^12.1.0",
     "inquirer": "^9.2.23"

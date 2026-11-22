@@ -153,4 +153,8 @@ Run `mozia --help` or `mozia <command> --help` for every option.
 
 ## License
 
-MIT
+Apache License 2.0 — see [LICENSE](LICENSE) and [NOTICE](NOTICE). Copyright © 2026 Mokhlas Hussein.
+
+`mozia-cli@0.1.0` on npm was published with `"license": "MIT"` in its manifest while shipping
+the Apache-2.0 LICENSE file; that published version is not relabelled. 0.2.0 and later are
+Apache-2.0 in every place.
