@@ -32,7 +32,8 @@
     "dev": "tsup src/index.ts --format esm --watch",
     "typecheck": "tsc --noEmit",
     "test": "npm run build && npm run build:units && node scripts/run-tests.mjs",
-    "build:units": "tsup src/config.ts src/redact.ts --format esm --out-dir test/.units --clean --silent"
+    "build:units": "tsup src/config.ts src/redact.ts --format esm --out-dir test/.units --clean --silent",
+    "test:live": "node --test test/live/cli-live.test.mjs"
   },
   "keywords": [
     "mozia",
