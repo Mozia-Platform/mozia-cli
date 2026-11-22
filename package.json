@@ -28,6 +28,7 @@
   },
   "scripts": {
     "prepublishOnly": "npm run build",
+    "prepack": "node scripts/check-pack-modes.mjs",
     "build": "tsup src/index.ts --format esm --clean",
     "dev": "tsup src/index.ts --format esm --watch",
     "typecheck": "tsc --noEmit",

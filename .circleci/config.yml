@@ -193,6 +193,8 @@ jobs:
             tar -tzf "$tarball" | LC_ALL=C sort | tee test-results/pack/contents.txt
             printf '%s\n' package/CHANGELOG.md package/LICENSE package/NOTICE package/README.md package/dist/index.js package/package.json | LC_ALL=C sort > test-results/pack/expected.txt
             diff -u test-results/pack/expected.txt test-results/pack/contents.txt || { echo "the tarball must hold exactly these files"; exit 1; }
+            # npm copies file modes into the tarball; every entry must be readable by everyone.
+            tar -tzvf "$tarball" | awk '{ if (substr($1,5,1)!="r" || substr($1,8,1)!="r") { print "not world-readable in the tarball: " $NF; bad=1 } } END { exit bad }'
             tar -xOzf "$tarball" package/package.json | node -e 'const p=JSON.parse(require("fs").readFileSync(0,"utf8")); if (p.license!=="Apache-2.0") { console.error("license is "+p.license); process.exit(1) } console.log("license: "+p.license)'
             tar -xOzf "$tarball" package/LICENSE | sha256sum | grep -q '^c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4 ' || { echo "LICENSE is not the standard Apache-2.0 text"; exit 1; }
             consumer=$(mktemp -d)

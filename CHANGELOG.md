@@ -84,6 +84,13 @@ it does, the only way to open a collection is a hand-written `curl`, or this CLI
   its README) while its tarball contained the Apache-2.0 LICENSE. That published version is not
   relabelled or altered by this release.
 
+### Packaging
+
+- `npm pack` / `npm publish` refuse (prepack) to pack files that other users cannot read: npm
+  copies file modes into the tarball, and a checkout made under umask 077 would otherwise ship
+  0600 files that a root-owned global install leaves unreadable to everyone else. CI checks the
+  tarball's modes, exact file list, licence field and LICENSE text.
+
 ### Server requirement
 
 Needs a server with the collection permission model (FIX-02B / FIX-02B.1), such as Mozia Core
