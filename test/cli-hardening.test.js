@@ -188,6 +188,18 @@ test('login never prints the token, and a 429 explains the rate limit', async ()
   assert.match(r.stderr, /42/);
 });
 
+test('a 429 without Retry-After (as Core 1.0 sends it) still gives one clear refusal', async () => {
+  // Core's JSON 429 envelope carries no Retry-After header (bootstrap/app.php); the CLI must
+  // not depend on one.
+  const s = await core({ 'POST /api/cli/token': [429, { success: false, message: 'Rate limit exceeded', code: 'RATE_LIMIT' }] });
+  const dir = freshDir();
+  const r = await run(['login', '--server', s.url, '--email', 'a@example.com', '--password-stdin'], { dir, input: 'pw\n' });
+  s.close();
+  assert.equal(r.code, 1);
+  assert.equal(r.stderr.trim(), 'Rate limit exceeded (HTTP 429, RATE_LIMIT)');
+  assert.equal(existsSync(join(dir, 'config.json')), false);
+});
+
 // ---------------------------------------------------------------------------------------
 // config set-server
 

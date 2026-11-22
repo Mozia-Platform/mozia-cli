@@ -18,8 +18,9 @@ interface FunctionsListResponse {
 }
 
 const UNAVAILABLE =
-  '\nNot available on Mozia Core 1.0: Cloud Code is disabled, so creating or updating a\n' +
-  'function answers 503 CLOUD_CODE_DISABLED and nothing is stored. On Core 1.0 deploy exits 1.';
+  '\nNot available on Mozia Core 1.0: Cloud Code is disabled. With the dashboard login this CLI\n' +
+  'uses, creating or updating a function answers 503 CLOUD_CODE_DISABLED and nothing is stored\n' +
+  '(a REST key is refused earlier, with 403). On Core 1.0 deploy exits 1.';
 
 export function functionsCommand(program: Command): void {
   const functions = program

@@ -9,8 +9,9 @@ interface PushResponse {
 }
 
 const UNAVAILABLE =
-  '\nNot available on Mozia Core 1.0: the server answers 501 PUSH_UNAVAILABLE and queues\n' +
-  'nothing. The command is kept for servers that provide push; on Core 1.0 it exits 1.';
+  '\nNot available on Mozia Core 1.0: with the dashboard login this CLI uses, the server answers\n' +
+  '501 PUSH_UNAVAILABLE and queues nothing (so does a REST key). The command is kept for servers\n' +
+  'that provide push; on Core 1.0 it exits 1.';
 
 export function pushCommand(program: Command): void {
   const push = program
