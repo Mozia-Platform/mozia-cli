@@ -537,27 +537,36 @@ jobs:
             } >> .env
             for i in $(seq 1 60); do php -r 'exit(@fsockopen("127.0.0.1",5432)?0:1);' && break; sleep 1; done
             php artisan migrate --force --no-interaction
+      # CircleCI ends a step's background processes when the step finishes, so Core is
+      # started by the same step that runs each suite (/tmp/start-core.sh, written here).
       - run:
-          name: Start Core (artisan serve, Reverb, queue worker)
+          name: Start Core once to check it (artisan serve, Reverb, queue worker)
           command: |
             set -euo pipefail
-            record="$PWD/test-results/core.txt"
+            cat > /tmp/start-core.sh \<<'SH'
+            set -euo pipefail
             cd "$CORE_DIR"
-            php artisan config:clear
-            PHP_CLI_SERVER_WORKERS=4 nohup php artisan serve --host=127.0.0.1 --port=8133 --no-reload > /tmp/serve.log 2>&1 &
-            nohup php artisan reverb:start --host=127.0.0.1 --port=18092 > /tmp/reverb.log 2>&1 &
-            nohup php artisan queue:work database --queue=realtime,default --sleep=1 --tries=1 > /tmp/worker.log 2>&1 &
+            pkill -f "artisan serve --host=127.0.0.1 --port=8133" 2>/dev/null || true
+            pkill -f "reverb:start --host=127.0.0.1 --port=18092" 2>/dev/null || true
+            pkill -f "queue:work database" 2>/dev/null || true
+            sleep 1
+            php artisan config:clear > /dev/null
+            PHP_CLI_SERVER_WORKERS=4 nohup php artisan serve --host=127.0.0.1 --port=8133 --no-reload >> /tmp/serve.log 2>&1 &
+            nohup php artisan reverb:start --host=127.0.0.1 --port=18092 >> /tmp/reverb.log 2>&1 &
+            nohup php artisan queue:work database --queue=realtime,default --sleep=1 --tries=1 >> /tmp/worker.log 2>&1 &
             for i in $(seq 1 60); do
               curl -fs -o /dev/null "${MOZIA_LIVE_URL}/up" && php -r 'exit(@fsockopen("127.0.0.1",18092)?0:1);' && break
               sleep 1
             done
             curl -fs -o /dev/null "${MOZIA_LIVE_URL}/up"
             php -r 'exit(@fsockopen("127.0.0.1",18092)?0:1);'
+            SH
+            bash /tmp/start-core.sh
             {
               echo "php:        $(php -r 'echo PHP_VERSION;')"
               echo "postgres:   $(php -r '$p=new PDO("pgsql:host=127.0.0.1;dbname=mozq_cli","mozq","ci-disposable"); echo $p->query("show server_version")->fetchColumn();')"
               echo "core /up:   $(curl -s -o /dev/null -w '%{http_code}' "${MOZIA_LIVE_URL}/up"); reverb 127.0.0.1:18092 listening"
-            } | tee -a "$record"
+            } | tee -a test-results/core.txt
       - restore_cache:
           keys:
             - npm-v1-live-node22.23.4-{{ checksum "package-lock.json" }}
@@ -582,6 +591,7 @@ jobs:
           no_output_timeout: 15m
           command: |
             set -uo pipefail
+            bash /tmp/start-core.sh || exit 1
             mkdir -p test-results/junit
             if << parameters.contract_03 >>; then export MOZIA_LIVE_CLI_CONTRACT=03; fi
             MOZIA_LIVE_REGISTER=1 node --test --test-concurrency=1 \
@@ -603,6 +613,7 @@ jobs:
                 no_output_timeout: 15m
                 command: |
                   set -uo pipefail
+                  bash /tmp/start-core.sh || exit 1
                   # The command suite used part of Core's CLI-login budget (5 a minute per address).
                   sleep 61
                   node --test --test-concurrency=1 \
