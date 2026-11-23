@@ -28,6 +28,20 @@ it does, the only way to open a collection is a hand-written `curl`, or this CLI
 - `collections list` shows both permission maps.
 - `collections create` says that nothing can reach the new collection until it is opened.
 
+- **Two-factor login** (CLI-TOKEN-CONTRACT-03). When Core answers `401 TWO_FACTOR_REQUIRED`,
+  `mozia login` asks for the 6-digit code with a masked prompt (Enter switches to a recovery
+  code; `--recovery-code` asks for one directly) and resends with `code` or `recovery_code`.
+  Without a terminal, `--password-stdin` reads the password from line 1 and the code from line 2
+  (a recovery code with `--recovery-code`). There is no command-line flag for codes. A code is
+  only sent after the server asked for one, and one that is not 6 digits is refused locally.
+- **Token expiry.** The `expires_at` Core returns at login is stored with the token (in the same
+  0600 file, written the same way), printed at login, shown by `config show` (with
+  `tokenExpired`), and kept or dropped together with the token by `config set-server`. A request
+  made with a token past its expiry warns first.
+- **Server-side logout.** `mozia logout` calls `DELETE /api/cli/token` before removing the token
+  locally. If the server cannot revoke it (unreachable, or 404/405 from Mozia Core 1.0) or refuses,
+  the token is still removed locally and mozia says it was not revoked on the server.
+
 ### Fixed
 
 - Validation failures print their per-field reason. `Validation failed.` on its own told an
@@ -70,7 +84,14 @@ it does, the only way to open a collection is a hand-written `curl`, or this CLI
 - The token is never printed: `config show` shows only its length (it used to show the first 10
   characters), and error output is redacted.
 - `config set-server` to a different server drops the stored token instead of sending it there.
-- `logout` says that Core 1.0 cannot revoke the token server-side.
+- `logout` revokes the token on the server first, and says so when the server could not (Core 1.0
+  cannot revoke it server-side).
+- Two-factor codes and recovery codes never reach argv, output, logs or `MOZIA_DEBUG` output:
+  they are read from a masked prompt or standard input only, and redaction covers them (each code
+  this process handled, an echoed `"code"`/`"recovery_code"`/`"password"` JSON value, and
+  Fortify's recovery-code shape), as it does tokens.
+- A 401 on any command prints `Your login expired or was revoked. Run: mozia login`, never the
+  token. A 429 prints `Try again in N seconds.` (or the time, for an HTTP-date `Retry-After`).
 - `login` warns about `--password` on the command line and about plain `http://` to a
   non-loopback host.
 
@@ -96,7 +117,10 @@ it does, the only way to open a collection is a hand-written `curl`, or this CLI
 Needs a server with the collection permission model (FIX-02B / FIX-02B.1), such as Mozia Core
 1.0.0. On Core 1.0, `push send` is refused (501 `PUSH_UNAVAILABLE`) and `functions deploy` is
 refused (503 `CLOUD_CODE_DISABLED`); both exit 1 and change nothing. CLI tokens issued by
-`POST /api/cli/token` do not expire and cannot be revoked through the API on Core 1.0.
+`POST /api/cli/token` do not expire and cannot be revoked through the API on Core 1.0. Two-factor
+login, token expiry and server-side revocation need a Core that implements CLI-TOKEN-CONTRACT-03;
+against Core 1.0 the CLI behaves as before (a password-only login, no expiry, logout local only,
+and says so).
 
 ### Exit codes
 
@@ -105,6 +129,15 @@ stored safely. Before this release every failure exited 1 (an unreachable server
 trace).
 
 ### Tests
+
+- `test/cli-auth-lifecycle.test.js` (stub Core): two-factor login on a pseudo-terminal (masked code
+  prompt, recovery-code prompt), the two-line `--password-stdin` path, wrong code and wrong
+  recovery code (nothing stored), codes absent from argv and every output, expiry storage and
+  warnings, 401/429 messages, and logout revoke plus every fallback.
+- `test/live/cli-2fa.live.test.mjs` (`npm run test:live:2fa`, against a disposable Core with
+  contract 03): turns on 2FA for a throwaway account through Fortify, then proves a password-only
+  login is refused, a TOTP computed from the secret is accepted, a recovery code works exactly
+  once, and logout revokes the token on the server.
 
 - `test/permissions-contract.test.js` asserts the exact method, path and body that
   `collections permissions` sends for every flag, and that refused ids, refused actions, a declined
