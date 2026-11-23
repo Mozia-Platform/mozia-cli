@@ -31,6 +31,9 @@ const SCRATCH = mkdtempSync(join(tmpdir(), 'mozia-cli-sec-'));
 let n = 0;
 const fresh = () => join(SCRATCH, `case-${++n}`);
 const mode = (p) => statSync(p).mode & 0o777;
+// File ids as BigInt: an NTFS file id is 64 bits, more than a Number holds exactly, so two
+// different files can compare equal as Numbers on Windows.
+const inode = (p) => statSync(p, { bigint: true }).ino;
 const octal = (m) => m.toString(8).padStart(4, '0');
 
 // A token in Sanctum's real shape (`<id>|<40 random><crc32>`), so redaction is tested on
@@ -175,9 +178,9 @@ test('a directory owned by another user is refused', { skip: !POSIX && 'POSIX ow
 test('replacement is atomic: a new inode via rename, no temp or backup files remain', () => {
   const dir = fresh();
   units.saveConfig({ serverURL: 'http://a.test', token: TOKEN }, { dir });
-  const before = statSync(join(dir, 'config.json')).ino;
+  const before = inode(join(dir, 'config.json'));
   units.saveConfig({ serverURL: 'http://b.test' }, { dir });
-  const after = statSync(join(dir, 'config.json')).ino;
+  const after = inode(join(dir, 'config.json'));
   assert.notEqual(after, before, 'the file is replaced by rename, never rewritten in place');
   assert.deepEqual(readdirSync(dir), ['config.json'], 'no temp file and no backup copy holding the old token');
   assert.equal(readFileSync(join(dir, 'config.json'), 'utf8').includes(TOKEN), false);
@@ -327,14 +330,14 @@ test('config show never prints the token or any part of it', async () => {
 test('logout removes the token by atomic replacement and says the server token is not revoked', async () => {
   const dir = fresh();
   units.saveConfig({ serverURL: 'https://configured.example', token: TOKEN }, { dir });
-  const before = statSync(join(dir, 'config.json')).ino;
+  const before = inode(join(dir, 'config.json'));
   const r = await run(['logout'], { configDir: dir });
   assert.equal(r.code, 0, r.stderr);
   const left = readFileSync(join(dir, 'config.json'), 'utf8');
   assert.equal(left.includes(TOKEN), false);
   assert.equal(left.includes(TOKEN.split('|')[1]), false);
   assert.deepEqual(JSON.parse(left), { serverURL: 'https://configured.example' }, 'the server selection is kept');
-  assert.notEqual(statSync(join(dir, 'config.json')).ino, before);
+  assert.notEqual(inode(join(dir, 'config.json')), before);
   assert.deepEqual(readdirSync(dir), ['config.json']);
   if (POSIX) assert.equal(octal(mode(join(dir, 'config.json'))), '0600');
   assert.match(r.stdout, /not revoked|stays valid/i, 'logout must say the server-side token is not revoked');
