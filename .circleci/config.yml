@@ -8,7 +8,7 @@
 # three supported Node lines plus one Windows job, on the branches in the filter only; no orbs,
 # no schedules, no parallelism. The `checks` workflow needs no secrets.
 #
-# MANUAL `live` workflow (run_live=true on a manually triggered pipeline, then an approval):
+# MANUAL live workflows (run_live=true on a manually triggered pipeline, then an approval):
 # the installed tarball's `mozia` against a disposable Mozia Core started inside the job
 # (PHP 8.4, PostgreSQL 16, Reverb and a queue worker), once at Core main (Mozia Core 1.0.0,
 # the non-2FA command suite) and once at the Core branch that implements
@@ -27,6 +27,14 @@ parameters:
     type: boolean
     default: false
     description: Run the live jobs against a disposable Mozia Core (manual pipeline + approval).
+  live_core_main:
+    type: boolean
+    default: true
+    description: With run_live, run the Core 1.0.0 live job (workflow live-core-main).
+  live_core_2fa:
+    type: boolean
+    default: true
+    description: With run_live, run the contract-03 live job (workflow live-core-2fa).
   core_main_sha:
     type: string
     # Mozia-Platform/mozia-core main at the Core 1.0.0 release.
@@ -649,11 +657,13 @@ workflows:
           node: 22.23.4
           filters: *review-branches
 
-  # Manual only: trigger a pipeline on this branch with run_live=true, then approve the hold.
-  live:
-    when: << pipeline.parameters.run_live >>
+  # Manual only: trigger a pipeline on this branch with run_live=true (live_core_main /
+  # live_core_2fa select the jobs, both by default), then approve each hold.
+  live-core-main:
+    when:
+      and: [<< pipeline.parameters.run_live >>, << pipeline.parameters.live_core_main >>]
     jobs:
-      - approve-live:
+      - approve-live-core-main:
           type: approval
       - cli-live:
           name: cli-live-core-main
@@ -662,7 +672,14 @@ workflows:
           contract_03: false
           context: mozia-core-read
           requires:
-            - approve-live
+            - approve-live-core-main
+
+  live-core-2fa:
+    when:
+      and: [<< pipeline.parameters.run_live >>, << pipeline.parameters.live_core_2fa >>]
+    jobs:
+      - approve-live-core-2fa:
+          type: approval
       - cli-live:
           name: cli-live-core-2fa
           core_ref: << pipeline.parameters.core_2fa_ref >>
@@ -670,4 +687,4 @@ workflows:
           contract_03: true
           context: mozia-core-read
           requires:
-            - approve-live
+            - approve-live-core-2fa
