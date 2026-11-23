@@ -541,6 +541,7 @@ jobs:
           name: Start Core (artisan serve, Reverb, queue worker)
           command: |
             set -euo pipefail
+            record="$PWD/test-results/core.txt"
             cd "$CORE_DIR"
             php artisan config:clear
             PHP_CLI_SERVER_WORKERS=4 nohup php artisan serve --host=127.0.0.1 --port=8133 --no-reload > /tmp/serve.log 2>&1 &
@@ -556,7 +557,7 @@ jobs:
               echo "php:        $(php -r 'echo PHP_VERSION;')"
               echo "postgres:   $(php -r '$p=new PDO("pgsql:host=127.0.0.1;dbname=mozq_cli","mozq","ci-disposable"); echo $p->query("show server_version")->fetchColumn();')"
               echo "core /up:   $(curl -s -o /dev/null -w '%{http_code}' "${MOZIA_LIVE_URL}/up"); reverb 127.0.0.1:18092 listening"
-            } | tee -a test-results/core.txt
+            } | tee -a "$record"
       - restore_cache:
           keys:
             - npm-v1-live-node22.23.4-{{ checksum "package-lock.json" }}
