@@ -1,6 +1,7 @@
 import { apiRequest } from '../api.js';
 import { loadConfig } from '../config.js';
 import { APP_TEMPLATES, findAppTemplate } from '../templates.js';
+import { pageQuery } from '../validate.js';
 import type { Command } from 'commander';
 
 interface PaginatedResponse<T> {
@@ -39,9 +40,7 @@ export function appsCommand(program: Command): void {
     .action(async (opts) => {
       ensureLoggedIn();
 
-      const res = await apiRequest<PaginatedResponse<AppItem>>(
-        `/apps?limit=${opts.limit}&skip=${opts.skip}`,
-      );
+      const res = await apiRequest<PaginatedResponse<AppItem>>(`/apps?${pageQuery(opts)}`);
 
       if (!res.data?.length) {
         console.log('No apps found.');

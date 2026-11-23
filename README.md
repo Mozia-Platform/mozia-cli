@@ -37,11 +37,20 @@ npx mozia-cli --help       # also runs 0.1.0
 
 ## Quick start
 
-1. Log in to your Mozia server:
+1. Log in to your Mozia server (prompts for email and password on a terminal):
 
 ```bash
-mozia login
+mozia login --server https://mozia.example.com
 ```
+
+   In CI or any script, nothing is prompted; pass the password on standard input:
+
+```bash
+printf '%s\n' "$MOZIA_PASSWORD" | mozia login --server https://mozia.example.com --email ci@example.com --password-stdin
+```
+
+   If the account has two-factor authentication, `mozia login` asks for the 6-digit code on the
+   terminal (see [Two-factor authentication](#two-factor-authentication)).
 
 2. List your apps:
 
@@ -94,10 +103,10 @@ mozia records query --app 1 --collection 1 --limit 10 --skip 0 --order=-createdA
 
 | Command | Description |
 |---------|-------------|
-| `mozia login` | Authenticate (stores token in ~/.mozia/config.json) |
-| `mozia logout` | Clear stored credentials |
-| `mozia config show` | Display current config |
-| `mozia config set-server <url>` | Set server URL |
+| `mozia login` | Authenticate (stores a token in ~/.mozia/config.json, readable only by you) |
+| `mozia logout` | Revoke the stored token on the server, then remove it from this machine (see below) |
+| `mozia config show` | Display current config (the token is shown only as `<redacted: N characters>`, with its expiry) |
+| `mozia config set-server <url>` | Set server URL (drops a stored token that belongs to another server) |
 | `mozia apps list` | List apps |
 | `mozia apps create` | Create an app, optionally with a template |
 | `mozia keys create` | Create an app key |
@@ -138,8 +147,99 @@ Run `mozia --help` or `mozia <command> --help` for full options.
 
 ## Configuration
 
-- **Config file:** `~/.mozia/config.json`
-- **Environment:** `MOZIA_CONFIG_DIR` — Override config directory
+| Setting | Meaning |
+|---|---|
+| `~/.mozia/config.json` | Server URL, token and the token's expiry. On Windows: `%USERPROFILE%\.mozia\config.json` |
+| `MOZIA_CONFIG_DIR` | Use this directory instead of `~/.mozia` (give it a directory of its own: it is restricted to 0700) |
+| `MOZIA_EMAIL`, `MOZIA_PASSWORD` | Credentials for `mozia login` when `--email` / `--password-stdin` are not given |
+| `MOZIA_TIMEOUT_MS` | How long to wait for the server (default 30000) |
+| `MOZIA_DEBUG` | Print the stack of an unexpected error (redacted) |
+
+`mozia login` uses `--server` if given, otherwise the server already stored (from an earlier login
+or `config set-server`), otherwise `http://localhost:8000`. The server and the token are stored
+together, and only after the login succeeded. It never prompts without a terminal: give the email
+with `--email` or `MOZIA_EMAIL` and the password with `--password-stdin` or `MOZIA_PASSWORD`.
+`--password` still works but is visible to other processes and stays in shell history.
+
+### Two-factor authentication
+
+If the account has two-factor authentication turned on, Core answers the password with
+`TWO_FACTOR_REQUIRED` and mozia asks for the second factor:
+
+- **On a terminal:** a masked prompt for the 6-digit code from your authenticator app (what you
+  type is shown as `*`). Press Enter at that prompt to use a recovery code instead, or pass
+  `--recovery-code` to be asked for one directly.
+- **Without a terminal (scripts, CI):** use `--password-stdin` and put the code on the second
+  line of standard input; line 1 is the password. With `--recovery-code`, the second line is a
+  recovery code:
+
+  ```bash
+  printf '%s\n%s\n' "$MOZIA_PASSWORD" "$CODE" | mozia login --email ci@example.com --password-stdin
+  ```
+
+Codes are never taken as command-line arguments (there is no `--code` option), so they do not
+reach the process list or your shell history. They are never printed or logged: any echo of a code
+or recovery code in a server message is redacted, `MOZIA_DEBUG` output included. A code is sent
+only after the server asked for one; the first attempt carries the password alone, so a login with
+two-factor authentication makes two requests (Core allows 5 a minute). A code that is not 6 digits
+is refused before it is sent. A wrong or used code is refused by the server (`HTTP 422`, with the
+field's reason), and nothing is stored: an earlier login stays as it was. A recovery code works
+once.
+
+### How the token is stored
+
+The token is a Mozia Core dashboard token for your account with full dashboard access, so it
+is treated like a password. Servers that implement token expiry return `expires_at` at login:
+mozia stores it next to the token, prints it, shows it in `config show`, and warns before a
+request made with a token past that time. On Mozia Core 1.0 the token **does not expire**.
+
+- A request that Core answers with 401 (the token expired, was revoked, or was replaced by a
+  newer login) prints `Your login expired or was revoked. Run: mozia login`; the token is never
+  shown.
+
+- `~/.mozia` is 0700 and `config.json` 0600. They are created with those modes, and every write
+  goes to a new temp file in the same directory that is fsync-ed and renamed over the old one, so
+  there is never a partial file or a backup copy holding a token.
+- A config file or directory that other users can read is restricted on the next command, with a
+  warning. If anyone else could have read it, run `mozia login` to replace the token.
+- A symbolic link at `~/.mozia` or `config.json`, a file owned by another user, or a directory
+  that cannot be secured is refused with exit code 4; nothing is read through it or written.
+- The token is never printed: not by `login`, `config show`, error messages (anything that looks
+  like a token is redacted) or `MOZIA_DEBUG` output.
+- **Windows:** POSIX modes do not apply and mozia does not change ACLs. The file lives in your
+  user profile, which only you and administrators can open by default; mozia says so when it
+  stores a token. Keep the profile private, or point `MOZIA_CONFIG_DIR` at a folder only you can
+  open.
+
+### Logging out
+
+`mozia logout` first asks the server to revoke the token (`DELETE /api/cli/token`), then removes it
+from `config.json` (the server URL is kept), and says which happened:
+
+- **Revoked:** the server no longer accepts the token.
+- **Already invalid (401):** the token had expired or been revoked before; it is removed.
+- **Not revoked:** the server cannot revoke CLI tokens (Mozia Core 1.0 answers 404/405: it has no
+  endpoint for that), could not be reached, or refused. The token is still removed from this
+  machine, and mozia says it was **not revoked on the server**: it stays valid until it expires or
+  your next `mozia login` replaces every earlier CLI token of your account. If it may have leaked,
+  run `mozia login` again.
+
+Logout exits 0 in every case, since the local token is gone.
+
+### Exit codes
+
+| Code | Meaning |
+|---|---|
+| 0 | Done |
+| 1 | Refused: by the server (any HTTP error, including 401, 422, 429, and 501/503 for features Core 1.0 does not provide), or locally for invalid input before anything was sent |
+| 3 | The server could not be reached (refused, unknown host, TLS failure, timeout) |
+| 4 | The token could not be stored or read safely (see above) |
+
+Errors are one line: the server's message, then the HTTP status and Core's error code, for example
+`Push delivery is not available in Mozia Core 1.0. No notification was queued. (HTTP 501, PUSH_UNAVAILABLE)`.
+
+`--app`, `--collection` and `push send --users` take plain positive whole numbers (`42`), and
+`--limit` / `--skip` plain whole numbers; anything else is refused before a request is made.
 
 ## Documentation
 
@@ -153,4 +253,8 @@ Run `mozia --help` or `mozia <command> --help` for every option.
 
 ## License
 
-MIT
+Apache License 2.0 — see [LICENSE](LICENSE) and [NOTICE](NOTICE). Copyright © 2026 Mokhlas Hussein.
+
+`mozia-cli@0.1.0` on npm was published with `"license": "MIT"` in its manifest while shipping
+the Apache-2.0 LICENSE file; that published version is not relabelled. 0.2.0 and later are
+Apache-2.0 in every place.

@@ -28,6 +28,20 @@ it does, the only way to open a collection is a hand-written `curl`, or this CLI
 - `collections list` shows both permission maps.
 - `collections create` says that nothing can reach the new collection until it is opened.
 
+- **Two-factor login** (CLI-TOKEN-CONTRACT-03). When Core answers `401 TWO_FACTOR_REQUIRED`,
+  `mozia login` asks for the 6-digit code with a masked prompt (Enter switches to a recovery
+  code; `--recovery-code` asks for one directly) and resends with `code` or `recovery_code`.
+  Without a terminal, `--password-stdin` reads the password from line 1 and the code from line 2
+  (a recovery code with `--recovery-code`). There is no command-line flag for codes. A code is
+  only sent after the server asked for one, and one that is not 6 digits is refused locally.
+- **Token expiry.** The `expires_at` Core returns at login is stored with the token (in the same
+  0600 file, written the same way), printed at login, shown by `config show` (with
+  `tokenExpired`), and kept or dropped together with the token by `config set-server`. A request
+  made with a token past its expiry warns first.
+- **Server-side logout.** `mozia logout` calls `DELETE /api/cli/token` before removing the token
+  locally. If the server cannot revoke it (unreachable, or 404/405 from Mozia Core 1.0) or refuses,
+  the token is still removed locally and mozia says it was not revoked on the server.
+
 ### Fixed
 
 - Validation failures print their per-field reason. `Validation failed.` on its own told an
@@ -41,14 +55,92 @@ it does, the only way to open a collection is a hand-written `curl`, or this CLI
   It used to sit at a prompt nobody could answer and end on an interrupt; a piped answer is not
   accepted as confirmation.
 - An empty `--app-user ""` is rejected rather than silently ignored.
+- Every other command also validates `--app` / `--collection` before sending anything:
+  `records create -a '1/../../apps/9/collections/3'` was still sent to app 9. `--limit`, `--skip`
+  and `push send --users` are validated too.
+- `login` keeps the stored server when `--server` is not given (it used to reset it to
+  `http://localhost:8000`), and stores the server only after the login succeeded. It accepts
+  `--password-stdin` and `MOZIA_EMAIL` / `MOZIA_PASSWORD`, and never prompts without a terminal.
+- An unreachable server prints one line naming the URL and exits 3; it used to end in an
+  uncaught `TypeError: fetch failed` stack trace. Requests time out after 30 s
+  (`MOZIA_TIMEOUT_MS`).
+- Errors print Core's error code and HTTP status. `push send` and `functions deploy` explain
+  Core 1.0's 501 `PUSH_UNAVAILABLE` / 503 `CLOUD_CODE_DISABLED`, and their `--help` says the
+  feature is not available on Mozia Core 1.0.
+- `functions deploy -p /absolute/path` works (it was joined onto the current directory).
+- `keys create` gives a header hint that matches the key type.
+- `records create --data` must be a JSON object; `--cursor-direction` must be `after` or `before`.
+- A response without a JSON body, or an error with a null message, is reported instead of crashing.
+
+### Security
+
+- The token file is private and written safely: `~/.mozia` 0700, `config.json` 0600, both created
+  with those modes; writes go to an `O_EXCL|O_NOFOLLOW` temp file that is fsync-ed and renamed, so
+  there is no partial file and no backup copy. A file or directory that others can read is
+  restricted with a warning; a symbolic link, another user's file or a directory that cannot be
+  secured is refused (exit 4) and nothing is written. 0.2.0 before this change wrote the token
+  0644 in a 0755 directory. Windows: the user-profile directory is used and a notice says ACLs are
+  not changed.
+- The token is never printed: `config show` shows only its length (it used to show the first 10
+  characters), and error output is redacted.
+- `config set-server` to a different server drops the stored token instead of sending it there.
+- `logout` revokes the token on the server first, and says so when the server could not (Core 1.0
+  cannot revoke it server-side).
+- Two-factor codes and recovery codes never reach argv, output, logs or `MOZIA_DEBUG` output:
+  they are read from a masked prompt or standard input only, and redaction covers them (each code
+  this process handled, an echoed `"code"`/`"recovery_code"`/`"password"` JSON value, and
+  Fortify's recovery-code shape), as it does tokens.
+- A 401 on any command prints `Your login expired or was revoked. Run: mozia login`, never the
+  token. A 429 prints `Try again in N seconds.` (or the time, for an HTTP-date `Retry-After`).
+- `login` warns about `--password` on the command line and about plain `http://` to a
+  non-loopback host.
+
+### Licence
+
+- The package metadata now says **Apache-2.0** (`package.json`, the lockfile root and the README),
+  matching the LICENSE file the repository has carried since its first commit, which is now the
+  byte-identical standard Apache License 2.0 text. A `NOTICE` file is added and shipped, and
+  `author`, `engines` (Node >= 20) and the shipped `files` are declared.
+- `mozia-cli@0.1.0` on npm was published with `"license": "MIT"` in its manifest (and "MIT" in
+  its README) while its tarball contained the Apache-2.0 LICENSE. That published version is not
+  relabelled or altered by this release.
+
+### Packaging
+
+- `npm pack` / `npm publish` refuse (prepack) to pack files that other users cannot read: npm
+  copies file modes into the tarball, and a checkout made under umask 077 would otherwise ship
+  0600 files that a root-owned global install leaves unreadable to everyone else. CI checks the
+  tarball's modes, exact file list, licence field and LICENSE text.
 
 ### Server requirement
 
-Needs a server with the collection permission model (FIX-02B / FIX-02B.1), such as Mozia Core 1.0
-(`v1.0.0-rc1`). On Core 1.0, `push send` is refused (501, push is not available) and
-`functions deploy` is refused (Cloud Code is disabled); both exit 1 and change nothing.
+Needs a server with the collection permission model (FIX-02B / FIX-02B.1), such as Mozia Core
+1.0.0. On Core 1.0, `push send` is refused (501 `PUSH_UNAVAILABLE`) and `functions deploy` is
+refused (503 `CLOUD_CODE_DISABLED`); both exit 1 and change nothing. CLI tokens issued by
+`POST /api/cli/token` do not expire and cannot be revoked through the API on Core 1.0. Two-factor
+login, token expiry and server-side revocation need a Core that implements CLI-TOKEN-CONTRACT-03;
+against Core 1.0 the CLI behaves as before (a password-only login, no expiry, logout local only,
+and says so).
+
+### Exit codes
+
+0 done; 1 refused by the server or invalid input; 3 server unreachable; 4 credentials could not be
+stored safely. Before this release every failure exited 1 (an unreachable server with a stack
+trace).
 
 ### Tests
+
+- `test/cli-auth-lifecycle.test.js` (stub Core): two-factor login on a pseudo-terminal (masked code
+  prompt, recovery-code prompt), the two-line `--password-stdin` path, wrong code and wrong
+  recovery code (nothing stored), codes absent from argv and every output, expiry storage and
+  warnings, 401/429 messages, and logout revoke plus every fallback.
+- `test/live/cli-2fa.live.test.mjs` (`npm run test:live:2fa`, against a disposable Core with
+  contract 03): turns on 2FA for a throwaway account through Fortify, then proves a password-only
+  login is refused, a TOTP computed from the secret is accepted, a recovery code works exactly
+  once, and logout revokes the token on the server. A second throwaway account logs in before it
+  has 2FA: its CLI token keeps working while 2FA is only enabled or a wrong confirmation code is
+  sent, gets 401 once 2FA is confirmed (needs a Core that revokes CLI tokens on confirmation),
+  and the next login needs a code.
 
 - `test/permissions-contract.test.js` asserts the exact method, path and body that
   `collections permissions` sends for every flag, and that refused ids, refused actions, a declined

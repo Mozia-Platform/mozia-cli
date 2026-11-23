@@ -130,10 +130,13 @@ test('a 500 from the API exits 1 rather than crashing with a stack trace', async
   assert.doesNotMatch(r.stderr, /at Object\.|at Module\./, 'an API failure should not print a raw stack');
 });
 
-test('an unreachable server exits 1', async () => {
+test('an unreachable server exits 3 (cannot reach the server), with one line and no stack', async () => {
+  // 0.2.0 exited 1 here with an uncaught "TypeError: fetch failed" stack; exit 3 now marks
+  // the network class, distinct from a refusal by the server (1).
   writeConfig({ serverURL: 'http://127.0.0.1:1', token: 'tok' });
   const r = await run(['apps', 'list']);
-  assert.equal(r.code, 1);
+  assert.equal(r.code, 3);
+  assert.match(r.stderr, /^Cannot reach the Mozia server at http:\/\/127\.0\.0\.1:1: .+\.\n$/);
 });
 
 test.after(() => {

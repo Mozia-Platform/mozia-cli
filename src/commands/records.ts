@@ -1,5 +1,6 @@
 import { apiRequest } from '../api.js';
 import { loadConfig } from '../config.js';
+import { pageQuery, parseId } from '../validate.js';
 import type { Command } from 'commander';
 
 interface PaginatedRecordsResponse {
@@ -27,16 +28,24 @@ export function recordsCommand(program: Command): void {
     .action(async (opts) => {
       ensureLoggedIn();
 
-      let data: Record<string, unknown>;
+      const appId = parseId('--app', opts.app);
+      const collectionId = parseId('--collection', opts.collection);
+
+      let data: unknown;
       try {
         data = JSON.parse(opts.data);
       } catch {
         console.error('Invalid --data JSON');
         process.exit(1);
       }
+      // Core requires `data` to be an object; refuse anything else before sending.
+      if (data === null || typeof data !== 'object' || Array.isArray(data)) {
+        console.error('--data must be a JSON object, such as \'{"title":"Hello"}\'.');
+        process.exit(1);
+      }
 
       const res = await apiRequest<RecordResponse>(
-        `/apps/${opts.app}/collections/${opts.collection}/records`,
+        `/apps/${appId}/collections/${collectionId}/records`,
         {
           method: 'POST',
           body: { data },
@@ -63,30 +72,37 @@ export function recordsCommand(program: Command): void {
     .action(async (opts) => {
       ensureLoggedIn();
 
-      let path = `/apps/${opts.app}/collections/${opts.collection}/records?limit=${opts.limit}&skip=${opts.skip}`;
+      const appId = parseId('--app', opts.app);
+      const collectionId = parseId('--collection', opts.collection);
+      const query = pageQuery(opts);
+
       if (opts.where) {
         try {
           const where = JSON.parse(opts.where);
-          path += `&where=${encodeURIComponent(JSON.stringify(where))}`;
+          query.set('where', JSON.stringify(where));
         } catch {
           console.error('Invalid --where JSON');
           process.exit(1);
         }
       }
       if (opts.order) {
-        path += `&order=${encodeURIComponent(opts.order)}`;
+        query.set('order', opts.order);
       }
       if (opts.cursor) {
-        path += `&cursor=${encodeURIComponent(opts.cursor)}`;
-        if (opts.cursorDirection) {
-          path += `&cursorDirection=${encodeURIComponent(opts.cursorDirection)}`;
+        if (opts.cursorDirection !== 'after' && opts.cursorDirection !== 'before') {
+          console.error(`--cursor-direction must be after or before (got ${JSON.stringify(opts.cursorDirection)}).`);
+          process.exit(1);
         }
+        query.set('cursor', opts.cursor);
+        query.set('cursorDirection', opts.cursorDirection);
       }
       if (String(opts.includeTotal).toLowerCase() === 'false') {
-        path += '&includeTotal=false';
+        query.set('includeTotal', 'false');
       }
 
-      const res = await apiRequest<PaginatedRecordsResponse>(path);
+      const res = await apiRequest<PaginatedRecordsResponse>(
+        `/apps/${appId}/collections/${collectionId}/records?${query}`,
+      );
 
       if (!res.data?.length) {
         console.log('No records found.');

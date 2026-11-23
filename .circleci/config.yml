@@ -4,20 +4,78 @@
 # organization's included Actions allowance is exhausted). Same commands, plus a clean
 # install of the packed tarball. Nothing here publishes.
 #
-# Cost controls (CircleCI Free plan, Docker small = 5 credits/min): one automatic job on the
-# branches in the filter, no orbs, no schedules, no parallelism. No secrets are needed.
+# Cost controls (CircleCI Free plan, Docker small = 5 credits/min): the same Linux job on the
+# three supported Node lines plus one Windows job, on the branches in the filter only; no orbs,
+# no schedules, no parallelism. The `checks` workflow needs no secrets.
+#
+# MANUAL live workflows (run_live=true on a manually triggered pipeline, then an approval):
+# the installed tarball's `mozia` against a disposable Mozia Core started inside the job
+# (PHP 8.4, PostgreSQL 16, Reverb and a queue worker), once at Core main (Mozia Core 1.0.0,
+# the non-2FA command suite) and once at the Core branch that implements
+# CLI-TOKEN-CONTRACT-03 (two-factor login, token expiry, server-side logout). Core is private:
+# those jobs read MOZIA_CORE_DEPLOY_KEY_B64 (a read-only deploy key for mozia-core only) from
+# the restricted context `mozia-core-read`. The key is never printed and is deleted right
+# after the clone. Synthetic throwaway accounts only; nothing leaves the job.
 #
 # The pseudo-terminal tests (test/helpers/pty-run.py) need python3; cimg/node is built on
 # cimg/base, which installs it (python-is-python3).
 
 version: 2.1
 
-# Pinned exactly. Verified on Docker Hub (active, amd64) on 2026-11-14.
+parameters:
+  run_live:
+    type: boolean
+    default: false
+    description: Run the live jobs against a disposable Mozia Core (manual pipeline + approval).
+  live_core_main:
+    type: boolean
+    default: true
+    description: With run_live, run the Core 1.0.0 live job (workflow live-core-main).
+  live_core_2fa:
+    type: boolean
+    default: true
+    description: With run_live, run the contract-03 live job (workflow live-core-2fa).
+  core_main_sha:
+    type: string
+    # Mozia-Platform/mozia-core main at the Core 1.0.0 release.
+    default: 3fd73f4da3985c2c58a77a368c12f2d37638c1ef
+    description: Exact mozia-core commit for the Core 1.0.0 (non-2FA) live run.
+  core_2fa_ref:
+    type: string
+    default: rc/core-n1-n2-01
+    description: mozia-core branch (or commit) implementing CLI-TOKEN-CONTRACT-03.
+  core_2fa_sha:
+    type: string
+    default: ""
+    description: If set, the commit core_2fa_ref must resolve to (the job fails otherwise).
+
+# Pinned exactly. Verified on Docker Hub (active, amd64): 22.23.4 on 2026-11-14; 20.20.2 (the
+# last Node 20 image) and 24.22.3 on 2026-11-23. package.json supports Node >= 20.
 executors:
   node:
+    parameters:
+      version:
+        type: string
     docker:
-      - image: cimg/node:22.23.4
+      - image: cimg/node:<< parameters.version >>
     resource_class: small
+  # A disposable Mozia Core: PHP 8.4 with pdo_pgsql, and PostgreSQL 16 as a service container.
+  core:
+    docker:
+      - image: cimg/php:8.4.27
+      - image: cimg/postgres:16.15
+        environment:
+          POSTGRES_USER: mozq
+          POSTGRES_PASSWORD: ci-disposable
+          POSTGRES_DB: mozq_cli
+    resource_class: medium
+  # A dated machine image, not :current. Node is installed per job from nodejs.org (pinned
+  # version, SHA-256 checked), so the image's own Node does not matter.
+  windows:
+    machine:
+      image: windows-server-2022-gui:2026.10.2
+    resource_class: windows.medium
+    shell: bash.exe
 
 commands:
   # node:test's JUnit reporter writes top-level tests as <testcase> directly under
@@ -30,13 +88,16 @@ commands:
         type: string
       tap:
         type: string
+      python:
+        type: string
+        default: python3
     steps:
       - run:
           name: JUnit for CircleCI (top-level testcases wrapped, counts checked against TAP)
           when: always
           command: |
             set -euo pipefail
-            python3 - "<< parameters.junit >>" "<< parameters.tap >>" \<<'PY'
+            << parameters.python >> - "<< parameters.junit >>" "<< parameters.tap >>" \<<'PY'
             import os, re, shutil, sys
             import xml.etree.ElementTree as ET
             junit, tap = sys.argv[1], sys.argv[2]
@@ -96,19 +157,44 @@ commands:
                 fail("the JUnit report does not match the TAP summary")
             PY
 
+  live-summary:
+    parameters:
+      file:
+        type: string
+      min:
+        type: integer
+    steps:
+      - run:
+          name: Live summary (<< parameters.file >>, at least << parameters.min >> tests, none failed or skipped)
+          when: always
+          command: |
+            set -euo pipefail
+            f=<< parameters.file >>
+            n() { awk -v k="# $1" 'index($0, k" ")==1 {print $3}' "$f" | tail -1; }
+            tests=$(n tests); fail=$(n fail); skipped=$(n skipped); todo=$(n todo); cancelled=$(n cancelled)
+            echo "$f: tests=${tests:-?} pass=$(n pass) fail=${fail:-?} skipped=${skipped:-?} todo=${todo:-?} cancelled=${cancelled:-?}" | tee -a test-results/summary.txt
+            [ -n "$tests" ] && [ "$tests" -ge << parameters.min >> ] || { echo "expected at least << parameters.min >> tests"; exit 1; }
+            [ "$fail" -eq 0 ] && [ "$cancelled" -eq 0 ] && [ "$skipped" -eq 0 ] && [ "$todo" -eq 0 ] || { echo "failures, skips or todos"; exit 1; }
+
 jobs:
   cli-checks:
-    executor: node
+    parameters:
+      node:
+        type: string
+        default: 22.23.4
+    executor:
+      name: node
+      version: << parameters.node >>
     steps:
       - checkout
       - restore_cache:
           keys:
-            - npm-v1-node22.23.4-{{ checksum "package-lock.json" }}
+            - npm-v1-node<< parameters.node >>-{{ checksum "package-lock.json" }}
       - run:
           name: npm ci (from package-lock.json)
           command: npm ci --no-audit --no-fund
       - save_cache:
-          key: npm-v1-node22.23.4-{{ checksum "package-lock.json" }}
+          key: npm-v1-node<< parameters.node >>-{{ checksum "package-lock.json" }}
           paths:
             - ~/.npm
       - run:
@@ -142,7 +228,7 @@ jobs:
           junit: test-results/node/junit.xml
           tap: test-results/tests.txt
       - run:
-          name: Suite summary (at least 89 tests, none skipped, terminal tests ran)
+          name: Suite summary (at least 195 tests, none skipped, terminal, security and token-lifecycle tests ran)
           when: always
           command: |
             set -euo pipefail
@@ -150,17 +236,37 @@ jobs:
             n() { awk -v k="# $1" 'index($0, k" ")==1 {print $3}' "$f" | tail -1; }
             tests=$(n tests); fail=$(n fail); skipped=$(n skipped); todo=$(n todo); cancelled=$(n cancelled)
             echo "tests=${tests:-?} fail=${fail:-?} skipped=${skipped:-?} todo=${todo:-?} cancelled=${cancelled:-?}" | tee test-results/summary.txt
-            [ -n "$tests" ] && [ "$tests" -ge 89 ] || { echo "expected at least 89 tests"; exit 1; }
+            [ -n "$tests" ] && [ "$tests" -ge 195 ] || { echo "expected at least 195 tests"; exit 1; }
             [ "$fail" -eq 0 ] && [ "$cancelled" -eq 0 ] && [ "$skipped" -eq 0 ] && [ "$todo" -eq 0 ] || { echo "failures, skips or todos"; exit 1; }
             # The interactive confirmation is only reachable on a terminal; make sure those ran.
             grep -E '^ok [0-9]+ - on a terminal, --public-read answered "n"' "$f"
             grep -E '^ok [0-9]+ - on a terminal, --public-read answered "y"' "$f"
+            grep -E '^ok [0-9]+ - login on a terminal prompts for the password and does not echo it' "$f"
+            # Credential storage (SDK-REMEDIATION-01 G1): the mode, symlink and atomicity tests ran.
+            grep -E '^ok [0-9]+ - a new config directory is created 0700 and the file 0600, whatever the umask' "$f"
+            grep -E '^ok [0-9]+ - a symlinked config FILE is refused for reading and writing' "$f"
+            grep -E '^ok [0-9]+ - replacement is atomic' "$f"
+            grep -E '^ok [0-9]+ - mozia login leaves ~/.mozia 0700 and config.json 0600' "$f"
+            grep -E '^ok [0-9]+ - an unreachable server prints one line naming the URL, no stack trace, exit 3' "$f"
+            # CLI-TOKEN-CONTRACT-03: two-factor login (masked terminal prompts, stdin), codes kept
+            # out of argv and output, expiry, and logout revoking on the server first.
+            grep -E '^ok [0-9]+ - 2FA on a terminal: TWO_FACTOR_REQUIRED leads to a masked code prompt' "$f"
+            grep -E '^ok [0-9]+ - 2FA on a terminal: Enter at the code prompt switches to a masked recovery-code prompt' "$f"
+            grep -E '^ok [0-9]+ - 2FA with --password-stdin: line 2 is the code' "$f"
+            grep -E '^ok [0-9]+ - 2FA: a wrong code is a clear refusal' "$f"
+            grep -E '^ok [0-9]+ - codes have no command-line flag' "$f"
+            grep -E '^ok [0-9]+ - a server that echoes the code or recovery code back has it redacted' "$f"
+            grep -E '^ok [0-9]+ - logout revokes the token with DELETE /api/cli/token, then removes it locally' "$f"
+            grep -E '^ok [0-9]+ - logout when the server is unreachable removes the token locally' "$f"
       - run:
           name: The built CLI runs, and the permissions command is wired up
           command: |
             set -euo pipefail
             test "$(node dist/index.js --version)" = "$(node -p 'require("./package.json").version')"
             node dist/index.js --help > /dev/null
+            for cmd in push functions; do
+              node dist/index.js "$cmd" --help | grep -q "not available on Mozia Core 1.0" || { echo "$cmd --help lacks the Core 1.0 warning"; exit 1; }
+            done
             help=$(node dist/index.js collections permissions --help)
             for flag in --app --collection --app-user --public-read --revoke-app-user --revoke-public --yes; do
               printf '%s\n' "$help" | grep -q -- "$flag" || { echo "collections permissions is missing $flag"; exit 1; }
@@ -180,10 +286,13 @@ jobs:
             mkdir -p test-results/pack
             npm pack --pack-destination test-results/pack --silent > /dev/null
             tarball=$(cd test-results/pack && ls "$PWD"/*.tgz)
-            tar -tzf "$tarball" | sort | tee test-results/pack/contents.txt
-            for f in package/package.json package/LICENSE package/README.md package/dist/index.js; do
-              grep -qx "$f" test-results/pack/contents.txt || { echo "missing from the tarball: $f"; exit 1; }
-            done
+            tar -tzf "$tarball" | LC_ALL=C sort | tee test-results/pack/contents.txt
+            printf '%s\n' package/CHANGELOG.md package/LICENSE package/NOTICE package/README.md package/dist/index.js package/package.json | LC_ALL=C sort > test-results/pack/expected.txt
+            diff -u test-results/pack/expected.txt test-results/pack/contents.txt || { echo "the tarball must hold exactly these files"; exit 1; }
+            # npm copies file modes into the tarball; every entry must be readable by everyone.
+            tar -tzvf "$tarball" | awk '{ if (substr($1,5,1)!="r" || substr($1,8,1)!="r") { print "not world-readable in the tarball: " $NF; bad=1 } } END { exit bad }'
+            tar -xOzf "$tarball" package/package.json | node -e 'const p=JSON.parse(require("fs").readFileSync(0,"utf8")); if (p.license!=="Apache-2.0") { console.error("license is "+p.license); process.exit(1) } console.log("license: "+p.license)'
+            tar -xOzf "$tarball" package/LICENSE | sha256sum | grep -q '^c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4 ' || { echo "LICENSE is not the standard Apache-2.0 text"; exit 1; }
             consumer=$(mktemp -d)
             cd "$consumer"
             npm init -y > /dev/null
@@ -191,20 +300,408 @@ jobs:
             echo "installed mozia $(npx --no-install mozia --version)"
             npx --no-install mozia collections permissions --help > /dev/null
             npm audit --omit=dev --audit-level=low
+      - run:
+          name: Global install of the tarball; the installed mozia stores, reads and removes a token
+          command: |
+            set -euo pipefail
+            tarball=$(ls "$PWD"/test-results/pack/*.tgz)
+            prefix=$(mktemp -d)
+            npm install -g --prefix "$prefix" --no-audit --no-fund "$tarball"
+            node scripts/ci/installed-cli-smoke.mjs "$prefix/bin/mozia" | tee test-results/pack/installed-smoke.txt
       - store_test_results:
           path: test-results/node
       - store_artifacts:
           path: test-results
           destination: cli-checks
 
+  # Windows: the same suite on the pinned Node, the win32 branch of the credential store
+  # (no POSIX modes, ACL notice, symlinks refused, rename retry), and a global install of the
+  # packed tarball whose `mozia.cmd` writes and reads %USERPROFILE%\.mozia\config.json.
+  # Tests that need POSIX modes, uids or a POSIX pseudo-terminal skip themselves on win32;
+  # the summary accepts exactly those skips and nothing else.
+  cli-windows:
+    parameters:
+      node:
+        type: string
+        default: 22.23.4
+    executor: windows
+    steps:
+      - checkout
+      - run:
+          name: Install Node << parameters.node >> (nodejs.org zip, SHA-256 checked)
+          command: |
+            set -euo pipefail
+            v=<< parameters.node >>
+            mkdir -p /c/mozia-ci
+            cd /c/mozia-ci
+            curl -fsSL --retry 3 -o "node-v$v-win-x64.zip" "https://nodejs.org/dist/v$v/node-v$v-win-x64.zip"
+            curl -fsSL --retry 3 -o SHASUMS256.txt "https://nodejs.org/dist/v$v/SHASUMS256.txt"
+            awk -v f="node-v$v-win-x64.zip" '$2 == f' SHASUMS256.txt > want.txt
+            test -s want.txt || { echo "no checksum for node-v$v-win-x64.zip"; exit 1; }
+            sha256sum -c want.txt
+            # Windows' own bsdtar reads zip archives and is much faster than Expand-Archive.
+            /c/Windows/System32/tar.exe -xf "node-v$v-win-x64.zip"
+            printf 'export PATH="/c/mozia-ci/node-v%s-win-x64:$PATH"\n' "$v" > /c/mozia-ci/env.sh
+            . /c/mozia-ci/env.sh
+            test "$(node --version)" = "v$v"
+      - run:
+          name: Record the environment
+          command: |
+            set -euo pipefail
+            . /c/mozia-ci/env.sh
+            mkdir -p test-results
+            {
+              echo "repository: ${CIRCLE_PROJECT_USERNAME:-}/${CIRCLE_PROJECT_REPONAME:-}"
+              echo "commit:     ${CIRCLE_SHA1:-}"
+              echo "branch:     ${CIRCLE_BRANCH:-}"
+              echo "job:        ${CIRCLE_JOB:-} #${CIRCLE_BUILD_NUM:-}"
+              echo "os:         $(cmd //c ver | tr -d '\r' | grep -v '^$')"
+              echo "uname:      $(uname -srm)"
+              echo "node:       $(command -v node) $(node --version) $(node -p '`${process.platform} ${process.arch}`')"
+              echo "npm:        $(npm --version)"
+              echo "python:     $(python --version 2>&1)"
+              echo "autocrlf:   $(git config --get core.autocrlf || echo unset)"
+              echo "package:    $(node -p 'const p=require("./package.json"); p.name+"@"+p.version')"
+            } | tee test-results/environment.txt
+      - run:
+          name: npm ci (from package-lock.json)
+          command: |
+            . /c/mozia-ci/env.sh
+            npm ci --no-audit --no-fund
+      - run:
+          name: TypeScript (npm run typecheck)
+          command: |
+            . /c/mozia-ci/env.sh
+            npm run typecheck
+      - run:
+          name: Build and tests (npm test)
+          command: |
+            set -uo pipefail
+            . /c/mozia-ci/env.sh
+            mkdir -p test-results/node
+            NODE_OPTIONS="--test-reporter=tap --test-reporter-destination=stdout --test-reporter=junit --test-reporter-destination=test-results/node/junit.xml" \
+              npm test 2>&1 | tee test-results/tests.txt
+            exit ${PIPESTATUS[0]}
+      - junit-for-circleci:
+          junit: test-results/node/junit.xml
+          tap: test-results/tests.txt
+          python: python
+      - run:
+          name: Suite summary (no failures; only the POSIX-only tests skipped; Windows storage tests ran)
+          when: always
+          command: |
+            set -euo pipefail
+            f=test-results/tests.txt
+            n() { awk -v k="# $1" 'index($0, k" ")==1 {print $3}' "$f" | tail -1; }
+            tests=$(n tests); fail=$(n fail); skipped=$(n skipped); todo=$(n todo); cancelled=$(n cancelled)
+            echo "tests=${tests:-?} fail=${fail:-?} skipped=${skipped:-?} todo=${todo:-?} cancelled=${cancelled:-?}" | tee test-results/summary.txt
+            [ -n "$tests" ] && [ "$tests" -ge 195 ] || { echo "expected at least 195 tests"; exit 1; }
+            [ "$fail" -eq 0 ] && [ "$cancelled" -eq 0 ] && [ "$todo" -eq 0 ] || { echo "failures, cancellations or todos"; exit 1; }
+            # Every skip must be one of the declared POSIX-only reasons: 9 mode/ownership tests
+            # and 6 pseudo-terminal tests (3 of them the two-factor prompts).
+            skips=$(grep -E '^ok [0-9]+ - .* # SKIP' "$f" | tr -d '\r' || true)
+            printf '%s\n' "$skips" | tee test-results/skipped.txt
+            other=$(printf '%s\n' "$skips" | grep -vE '# SKIP (POSIX modes|POSIX ownership|needs a POSIX pseudo-terminal \(Python pty is Unix-only\))$' | grep -v '^$' || true)
+            [ -z "$other" ] || { echo "unexpected skips:"; echo "$other"; exit 1; }
+            [ "$skipped" -eq 15 ] || { echo "expected exactly 15 POSIX-only skips, got $skipped"; exit 1; }
+            # The win32 credential-store tests and the platform-independent security tests ran.
+            for t in \
+              'Windows: no POSIX mode or ownership enforcement, an ACL notice instead, symlinks still refused' \
+              'Windows: the default directory is .mozia in the user profile; MOZIA_CONFIG_DIR overrides it' \
+              'a symlinked config FILE is refused for reading and writing' \
+              'a symlinked config DIRECTORY is refused' \
+              'a config path that is a directory, not a file, is refused' \
+              'replacement is atomic' \
+              'a stale temp-named file in the directory is never followed or reused' \
+              'mozia login into a symlinked config file exits 4' \
+              'config show never prints the token or any part of it' \
+              'logout removes the token by atomic replacement' \
+              'an unreachable server prints one line naming the URL, no stack trace, exit 3' \
+              '2FA with --password-stdin: line 2 is the code, sent only after Core asks for it' \
+              '2FA with --password-stdin --recovery-code: line 2 is sent as the recovery code' \
+              'codes have no command-line flag' \
+              'a server that echoes the code or recovery code back has it redacted' \
+              'logout revokes the token with DELETE /api/cli/token, then removes it locally' \
+              'logout when the server is unreachable removes the token locally'; do
+              grep -F -- "- $t" "$f" | grep -E '^ok [0-9]+ - ' | grep -v '# SKIP' || { echo "did not run and pass: $t"; exit 1; }
+            done
+      - run:
+          name: The built CLI runs (Core 1.0 warnings in help)
+          command: |
+            set -euo pipefail
+            . /c/mozia-ci/env.sh
+            test "$(node dist/index.js --version)" = "$(node -p 'require("./package.json").version')"
+            for cmd in push functions; do
+              help=$(node dist/index.js "$cmd" --help)
+              case "$help" in *"not available on Mozia Core 1.0"*) ;; *) echo "$cmd --help lacks the Core 1.0 warning"; exit 1 ;; esac
+            done
+            echo "ok: entry point and Core 1.0 warnings"
+      - run:
+          name: npm pack, global install of the tarball, mozia.cmd stores, reads and removes a token
+          command: |
+            set -euo pipefail
+            . /c/mozia-ci/env.sh
+            mkdir -p test-results/pack
+            npm pack --pack-destination test-results/pack --silent > /dev/null
+            tarball=$(ls "$PWD"/test-results/pack/*.tgz)
+            tar -tzf "$tarball" | LC_ALL=C sort | tee test-results/pack/contents.txt
+            printf '%s\n' package/CHANGELOG.md package/LICENSE package/NOTICE package/README.md package/dist/index.js package/package.json | LC_ALL=C sort > test-results/pack/expected.txt
+            diff -u test-results/pack/expected.txt test-results/pack/contents.txt
+            npm install -g --prefix 'C:\mozia-ci\global' --no-audit --no-fund "$(cygpath -w "$tarball")"
+            ls -la /c/mozia-ci/global
+            echo "mozia.cmd --version: $(cmd //c 'C:\mozia-ci\global\mozia.cmd' --version | tr -d '\r')"
+            echo "mozia (sh shim) --version: $(/c/mozia-ci/global/mozia --version)"
+            node scripts/ci/installed-cli-smoke.mjs 'C:\mozia-ci\global\mozia.cmd' | tee test-results/pack/installed-smoke.txt
+      - store_test_results:
+          path: test-results/node
+      - store_artifacts:
+          path: test-results
+          destination: cli-windows
+
+  # MANUAL. The installed tarball's `mozia` against a disposable Mozia Core in this job.
+  # contract_03 false: Core 1.0.0, the command suite (test/live/cli-live.test.mjs).
+  # contract_03 true: a Core implementing CLI-TOKEN-CONTRACT-03, the command suite in its
+  # contract-03 mode (expiry stored, logout revokes) and the two-factor suite
+  # (test/live/cli-2fa.live.test.mjs: 2FA enabled for a throwaway account through Fortify,
+  # and an existing CLI token revoked when 2FA is confirmed; needs that Core fix).
+  cli-live:
+    executor: core
+    parameters:
+      core_ref:
+        type: string
+      expect_sha:
+        type: string
+        default: ""
+      contract_03:
+        type: boolean
+    environment:
+      CORE_DIR: /home/circleci/mozia-core
+      MOZIA_LIVE_URL: http://127.0.0.1:8133
+    steps:
+      - checkout
+      - run:
+          name: Read-only checkout of mozia-core (deploy key from the mozia-core-read context)
+          command: |
+            set -euo pipefail
+            if [ -z "${MOZIA_CORE_DEPLOY_KEY_B64:-}" ]; then
+              echo "MOZIA_CORE_DEPLOY_KEY_B64 is not available: attach the restricted context 'mozia-core-read'. Nothing was run."
+              exit 1
+            fi
+            trap 'rm -f ~/.ssh/mozia_core_ro' EXIT
+            install -d -m 700 ~/.ssh
+            printf '%s' "$MOZIA_CORE_DEPLOY_KEY_B64" | base64 -d > ~/.ssh/mozia_core_ro
+            chmod 600 ~/.ssh/mozia_core_ro
+            # GitHub's published ed25519 host key (docs.github.com "GitHub's SSH key fingerprints")
+            echo 'github.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl' >> ~/.ssh/known_hosts
+            GIT_SSH_COMMAND='ssh -i ~/.ssh/mozia_core_ro -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes' \
+              git clone --quiet --no-tags git@github.com:Mozia-Platform/mozia-core.git "$CORE_DIR"
+            rm -f ~/.ssh/mozia_core_ro
+            ref='<< parameters.core_ref >>'
+            if [[ "$ref" =~ ^[0-9a-f]{40}$ ]]; then sha=$ref; else sha=$(git -C "$CORE_DIR" rev-parse --verify "origin/${ref}^{commit}"); fi
+            git -C "$CORE_DIR" checkout --quiet "$sha"
+            test "$(git -C "$CORE_DIR" rev-parse HEAD)" = "$sha"
+            expect='<< parameters.expect_sha >>'
+            if [ -n "$expect" ] && [ "$sha" != "$expect" ]; then
+              echo "mozia-core $ref is at $sha, not the expected $expect"; exit 1
+            fi
+            mkdir -p test-results
+            echo "mozia-core $ref -> $sha ($(git -C "$CORE_DIR" log -1 --format='%s'))" | tee test-results/core.txt
+      - run:
+          name: Node.js 22.23.4 (pinned, checksum-verified)
+          command: |
+            set -euo pipefail
+            NODE=node-v22.23.4-linux-x64
+            curl -fsSLo /tmp/node.tar.gz "https://nodejs.org/dist/v22.23.4/${NODE}.tar.gz"
+            echo "b8492284c76a54baf58d61668dd0e41ee0fc98adabf9503d30f05d08f55b4406  /tmp/node.tar.gz" | sha256sum -c -
+            sudo tar -xzf /tmp/node.tar.gz -C /usr/local --strip-components=1
+            node --version
+      - run:
+          name: Core dependencies (composer install from composer.lock)
+          command: cd "$CORE_DIR" && composer install --no-interaction --prefer-dist --no-progress
+      - run:
+          name: Core environment (throwaway values for this job only) and migrations on PostgreSQL 16
+          command: |
+            set -euo pipefail
+            cd "$CORE_DIR"
+            cp .env.example .env
+            php artisan key:generate --no-interaction
+            {
+              echo "APP_ENV=local"; echo "APP_DEBUG=false"; echo "APP_URL=${MOZIA_LIVE_URL}"
+              echo "DB_CONNECTION=pgsql"; echo "DB_HOST=127.0.0.1"; echo "DB_PORT=5432"
+              echo "DB_DATABASE=mozq_cli"; echo "DB_USERNAME=mozq"; echo "DB_PASSWORD=ci-disposable"
+              echo "CACHE_STORE=file"; echo "SESSION_DRIVER=file"; echo "QUEUE_CONNECTION=database"
+              echo "MOZIA_REGISTRATION_ENABLED=true"; echo "MOZIA_REGISTRATION_PER_MINUTE=100"
+              echo "REVERB_APP_ID=mozq"; echo "REVERB_APP_KEY=mozqkey"; echo "REVERB_APP_SECRET=$(php -r 'echo bin2hex(random_bytes(24));')"
+              echo "REVERB_HOST=127.0.0.1"; echo "REVERB_PORT=18092"; echo "REVERB_SCHEME=http"
+              echo "REVERB_SERVER_HOST=127.0.0.1"; echo "REVERB_SERVER_PORT=18092"; echo "REVERB_SCALING_ENABLED=false"
+              echo "BROADCAST_CONNECTION=reverb"
+            } >> .env
+            for i in $(seq 1 60); do php -r 'exit(@fsockopen("127.0.0.1",5432)?0:1);' && break; sleep 1; done
+            php artisan migrate --force --no-interaction
+      # CircleCI ends a step's background processes when the step finishes, so Core is
+      # started by the same step that runs each suite (/tmp/start-core.sh, written here).
+      - run:
+          name: Start Core once to check it (artisan serve, Reverb, queue worker)
+          command: |
+            set -euo pipefail
+            cat > /tmp/start-core.sh \<<'SH'
+            set -euo pipefail
+            cd "$CORE_DIR"
+            # By pid file, not pkill -f: the step's own shell command line contains these words.
+            for f in /tmp/core-serve.pid /tmp/core-reverb.pid /tmp/core-worker.pid; do
+              pid=$(cat "$f" 2>/dev/null || true)
+              case "$(ps -o args= -p "${pid:-0}" 2>/dev/null || true)" in *artisan*) kill "$pid" ;; esac
+            done
+            php artisan config:clear > /dev/null
+            PHP_CLI_SERVER_WORKERS=4 nohup php artisan serve --host=127.0.0.1 --port=8133 --no-reload >> /tmp/serve.log 2>&1 &
+            echo $! > /tmp/core-serve.pid
+            nohup php artisan reverb:start --host=127.0.0.1 --port=18092 >> /tmp/reverb.log 2>&1 &
+            echo $! > /tmp/core-reverb.pid
+            nohup php artisan queue:work database --queue=realtime,default --sleep=1 --tries=1 >> /tmp/worker.log 2>&1 &
+            echo $! > /tmp/core-worker.pid
+            for i in $(seq 1 60); do
+              curl -fs -o /dev/null "${MOZIA_LIVE_URL}/up" && php -r 'exit(@fsockopen("127.0.0.1",18092)?0:1);' && break
+              sleep 1
+            done
+            curl -fs -o /dev/null "${MOZIA_LIVE_URL}/up"
+            php -r 'exit(@fsockopen("127.0.0.1",18092)?0:1);'
+            SH
+            bash /tmp/start-core.sh
+            {
+              echo "php:        $(php -r 'echo PHP_VERSION;')"
+              echo "postgres:   $(php -r '$p=new PDO("pgsql:host=127.0.0.1;dbname=mozq_cli","mozq","ci-disposable"); echo $p->query("show server_version")->fetchColumn();')"
+              echo "core /up:   $(curl -s -o /dev/null -w '%{http_code}' "${MOZIA_LIVE_URL}/up"); reverb 127.0.0.1:18092 listening"
+            } | tee -a test-results/core.txt
+      - restore_cache:
+          keys:
+            - npm-v1-live-node22.23.4-{{ checksum "package-lock.json" }}
+      - run:
+          name: npm ci, build, pack, and a global install of the tarball (the CLI under test)
+          command: |
+            set -euo pipefail
+            npm ci --no-audit --no-fund
+            npm run build
+            mkdir -p test-results/pack
+            npm pack --pack-destination test-results/pack --silent > /dev/null
+            prefix=$(mktemp -d)
+            npm install -g --prefix "$prefix" --no-audit --no-fund "$(ls "$PWD"/test-results/pack/*.tgz)"
+            echo "export MOZIA_CLI_BIN=$prefix/bin/mozia" >> "$BASH_ENV"
+            echo "cli:        $prefix/bin/mozia $("$prefix/bin/mozia" --version) (node $(node --version))" | tee -a test-results/core.txt
+      - save_cache:
+          key: npm-v1-live-node22.23.4-{{ checksum "package-lock.json" }}
+          paths:
+            - ~/.npm
+      - run:
+          name: Live command suite (test/live/cli-live.test.mjs)
+          no_output_timeout: 15m
+          command: |
+            set -uo pipefail
+            bash /tmp/start-core.sh || exit 1
+            mkdir -p test-results/junit
+            if << parameters.contract_03 >>; then export MOZIA_LIVE_CLI_CONTRACT=03; fi
+            MOZIA_LIVE_REGISTER=1 node --test --test-concurrency=1 \
+              --test-reporter=tap --test-reporter-destination=stdout \
+              --test-reporter=junit --test-reporter-destination=test-results/junit/live-commands.xml \
+              test/live/cli-live.test.mjs 2>&1 | tee test-results/live-commands.txt
+            exit ${PIPESTATUS[0]}
+      - junit-for-circleci:
+          junit: test-results/junit/live-commands.xml
+          tap: test-results/live-commands.txt
+      - live-summary:
+          file: test-results/live-commands.txt
+          min: 18
+      - when:
+          condition: << parameters.contract_03 >>
+          steps:
+            - run:
+                name: Live two-factor suite (test/live/cli-2fa.live.test.mjs)
+                no_output_timeout: 15m
+                command: |
+                  set -uo pipefail
+                  bash /tmp/start-core.sh || exit 1
+                  # The command suite used part of Core's CLI-login budget (5 a minute per address).
+                  sleep 61
+                  node --test --test-concurrency=1 \
+                    --test-reporter=tap --test-reporter-destination=stdout \
+                    --test-reporter=junit --test-reporter-destination=test-results/junit/live-2fa.xml \
+                    test/live/cli-2fa.live.test.mjs 2>&1 | tee test-results/live-2fa.txt
+                  exit ${PIPESTATUS[0]}
+            - junit-for-circleci:
+                junit: test-results/junit/live-2fa.xml
+                tap: test-results/live-2fa.txt
+            - live-summary:
+                file: test-results/live-2fa.txt
+                min: 8
+      - run:
+          name: Server logs (on failure, secrets masked)
+          when: on_fail
+          command: |
+            mkdir -p test-results/logs
+            cp /tmp/serve.log /tmp/reverb.log /tmp/worker.log test-results/logs/ 2>/dev/null || true
+            tail -n 200 "$CORE_DIR/storage/logs/laravel.log" 2>/dev/null \
+              | sed -E 's/(APP_KEY|_SECRET|_TOKEN|PASSWORD)([=:"'"'"' ]+)[^[:space:]"'"'"',}]+/\1\2***/g' > test-results/logs/laravel-tail.txt || true
+      - store_test_results:
+          path: test-results/junit
+      - store_artifacts:
+          path: test-results
+          destination: cli-live
+
 workflows:
   # Automatic: main and review branches only.
   checks:
+    when:
+      not: << pipeline.parameters.run_live >>
     jobs:
       - cli-checks:
-          filters:
+          name: cli-checks
+          node: 22.23.4
+          filters: &review-branches
             branches:
               only:
                 - main
                 - develop
                 - /^(phase-0|fix|feat|chore|ci|security|brand|docs)\/.+/
+      - cli-checks:
+          name: cli-checks-node20
+          node: 20.20.2
+          filters: *review-branches
+      - cli-checks:
+          name: cli-checks-node24
+          node: 24.22.3
+          filters: *review-branches
+      - cli-windows:
+          name: cli-windows-node22
+          node: 22.23.4
+          filters: *review-branches
+
+  # Manual only: trigger a pipeline on this branch with run_live=true (live_core_main /
+  # live_core_2fa select the jobs, both by default), then approve each hold.
+  live-core-main:
+    when:
+      and: [<< pipeline.parameters.run_live >>, << pipeline.parameters.live_core_main >>]
+    jobs:
+      - approve-live-core-main:
+          type: approval
+      - cli-live:
+          name: cli-live-core-main
+          core_ref: << pipeline.parameters.core_main_sha >>
+          expect_sha: << pipeline.parameters.core_main_sha >>
+          contract_03: false
+          context: mozia-core-read
+          requires:
+            - approve-live-core-main
+
+  live-core-2fa:
+    when:
+      and: [<< pipeline.parameters.run_live >>, << pipeline.parameters.live_core_2fa >>]
+    jobs:
+      - approve-live-core-2fa:
+          type: approval
+      - cli-live:
+          name: cli-live-core-2fa
+          core_ref: << pipeline.parameters.core_2fa_ref >>
+          expect_sha: << pipeline.parameters.core_2fa_sha >>
+          contract_03: true
+          context: mozia-core-read
+          requires:
+            - approve-live-core-2fa

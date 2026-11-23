@@ -2,35 +2,46 @@
   "name": "mozia-cli",
   "version": "0.2.0",
   "description": "Mozia Platform CLI for developer workflows",
+  "author": "Mokhlas Hussein <contact@imokhles.com>",
+  "license": "Apache-2.0",
   "type": "module",
   "bin": {
     "mozia": "./dist/index.js"
   },
   "files": [
     "dist",
-    "README.md"
+    "README.md",
+    "CHANGELOG.md",
+    "LICENSE",
+    "NOTICE"
   ],
   "repository": {
     "type": "git",
-    "url": "https://github.com/Mozia-Platform/mozia-cli.git"
+    "url": "git+https://github.com/Mozia-Platform/mozia-cli.git"
   },
   "homepage": "https://github.com/Mozia-Platform/mozia-cli#readme",
   "bugs": {
     "url": "https://github.com/Mozia-Platform/mozia-cli/issues"
   },
+  "engines": {
+    "node": ">=20"
+  },
   "scripts": {
     "prepublishOnly": "npm run build",
+    "prepack": "node scripts/check-pack-modes.mjs",
     "build": "tsup src/index.ts --format esm --clean",
     "dev": "tsup src/index.ts --format esm --watch",
     "typecheck": "tsc --noEmit",
-    "test": "npm run build && node scripts/run-tests.mjs"
+    "test": "npm run build && npm run build:units && node scripts/run-tests.mjs",
+    "build:units": "tsup src/config.ts src/redact.ts --format esm --out-dir test/.units --clean --silent",
+    "test:live": "node --test test/live/cli-live.test.mjs",
+    "test:live:2fa": "node --test test/live/cli-2fa.live.test.mjs"
   },
   "keywords": [
     "mozia",
     "mbaas",
     "cli"
   ],
-  "license": "MIT",
   "dependencies": {
     "commander": "^12.1.0",
     "inquirer": "^9.2.23"

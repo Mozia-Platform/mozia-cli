@@ -10,7 +10,9 @@ import { recordsCommand } from './commands/records.js';
 import { pushCommand } from './commands/push.js';
 import { functionsCommand } from './commands/functions.js';
 import { keysCommand } from './commands/keys.js';
-import { ApiError } from './api.js';
+import { ApiError, NetworkError, describeRetryAfter } from './api.js';
+import { CredentialStorageError } from './config.js';
+import { redact } from './redact.js';
 import { readFileSync } from 'node:fs';
 
 // Read the version from the manifest rather than repeating it here. The literal
@@ -39,24 +41,48 @@ keysCommand(program);
 pushCommand(program);
 functionsCommand(program);
 
+// Exit codes: 0 done; 1 refused (by Core, or locally for invalid input); 3 the server could
+// not be reached; 4 credentials could not be stored or read safely. Every message passes
+// through redact(), so a token never reaches the terminal even if a server echoes it.
 program.parseAsync().catch((err: unknown) => {
   if (err instanceof ApiError) {
-    console.error(err.message);
+    const detail = [`HTTP ${err.status}`, err.code].filter(Boolean).join(', ');
+    console.error(redact(`${err.message} (${detail})`));
 
     // Validation failures carry the per-field reason, which is the whole of the
     // information — "Validation failed." on its own tells an operator nothing.
     if (err.errors) {
       for (const [field, messages] of Object.entries(err.errors)) {
-        for (const message of messages) {
-          console.error(`  ${field}: ${message}`);
+        for (const message of Array.isArray(messages) ? messages : [messages]) {
+          console.error(redact(`  ${field}: ${String(message)}`));
         }
       }
     }
 
-    if (err.status === 401) {
-      console.error('Run: mozia login');
+    if (err.status === 401 && err.code !== 'TWO_FACTOR_REQUIRED') {
+      // An expired token and a revoked one look the same to the client; neither is shown.
+      console.error('Your login expired or was revoked. Run: mozia login');
     }
-    process.exit(1);
+    const retry = err.status === 429 ? describeRetryAfter(err.retryAfter) : undefined;
+    if (retry) {
+      console.error(retry);
+    }
+    if (err.code === 'PUSH_UNAVAILABLE' || err.code === 'CLOUD_CODE_DISABLED') {
+      console.error('This feature is not available on this Mozia server (Mozia Core 1.0 does not provide it). Nothing was changed.');
+    }
+    process.exit(err.exitCode);
   }
-  throw err;
+
+  if (err instanceof NetworkError || err instanceof CredentialStorageError) {
+    console.error(redact(err.message));
+    process.exit(err.exitCode);
+  }
+
+  // Anything else is a bug or an environment problem: one line, the stack only on request.
+  const message = err instanceof Error ? err.message : String(err);
+  console.error(redact(`Error: ${message}`));
+  if (process.env.MOZIA_DEBUG && err instanceof Error && err.stack) {
+    console.error(redact(err.stack));
+  }
+  process.exit(1);
 });

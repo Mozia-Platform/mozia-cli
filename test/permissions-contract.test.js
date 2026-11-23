@@ -50,6 +50,9 @@ function run(args, { input } = {}) {
 // The same, on a pseudo-terminal, typing `answer` at the prompt. The CLI only prompts on a
 // real terminal, so this is the only way to exercise an interactive answer.
 const PTY = join(ROOT, 'test', 'helpers', 'pty-run.py');
+// Python's pty module is Unix-only (it needs termios), so on Windows there is no terminal to
+// give the CLI from here. The prompt itself is platform-independent; these run on Linux/macOS.
+const NO_PTY = process.platform === 'win32' && 'needs a POSIX pseudo-terminal (Python pty is Unix-only)';
 function runOnTerminal(args, answer) {
   return new Promise((resolve) => {
     const child = spawn('python3', [PTY, answer, process.execPath, ENTRY, ...args], {
@@ -204,7 +207,7 @@ test('conflicting grant and revoke flags are refused before any request', async 
   assert.equal(s.requests.length, 0);
 });
 
-test('on a terminal, --public-read answered "n" writes nothing', async () => {
+test('on a terminal, --public-read answered "n" writes nothing', { skip: NO_PTY }, async () => {
   const s = await core();
   const r = await runOnTerminal(perms('--public-read'), 'n\r');
   s.close();
@@ -213,7 +216,7 @@ test('on a terminal, --public-read answered "n" writes nothing', async () => {
   assert.equal(puts(s.requests).length, 0);
 });
 
-test('on a terminal, --public-read answered "y" grants read', async () => {
+test('on a terminal, --public-read answered "y" grants read', { skip: NO_PTY }, async () => {
   const s = await core();
   const r = await runOnTerminal(perms('--public-read'), 'y\r');
   s.close();

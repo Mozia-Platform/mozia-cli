@@ -1,6 +1,6 @@
-import inquirer from 'inquirer';
 import { apiRequest } from '../api.js';
 import { loadConfig } from '../config.js';
+import { pageQuery, parseId } from '../validate.js';
 import type { Command } from 'commander';
 
 /** The record actions an app-user session can be granted on a collection. */
@@ -80,8 +80,9 @@ export function collectionsCommand(program: Command): void {
     .action(async (opts) => {
       ensureLoggedIn();
 
+      const appId = parseId('--app', opts.app);
       const res = await apiRequest<PaginatedCollectionsResponse>(
-        `/apps/${opts.app}/collections?limit=${opts.limit}&skip=${opts.skip}`
+        `/apps/${appId}/collections?${pageQuery(opts)}`
       );
 
       if (!res.data?.length) {
@@ -110,7 +111,8 @@ export function collectionsCommand(program: Command): void {
     .action(async (opts) => {
       ensureLoggedIn();
 
-      const res = await apiRequest<CollectionResponse>(`/apps/${opts.app}/collections`, {
+      const appId = parseId('--app', opts.app);
+      const res = await apiRequest<CollectionResponse>(`/apps/${appId}/collections`, {
         method: 'POST',
         body: {
           name: opts.name,
@@ -143,10 +145,7 @@ export function collectionsCommand(program: Command): void {
     .action(async (opts) => {
       ensureLoggedIn();
 
-      // Ids are interpolated into the request path, so a value like
-      // "1/../../apps/9/collections/3" would retarget the grant at another app's
-      // collection after URL normalisation. This is an admin command whose ids get
-      // pasted out of tickets; validate them before anything is written.
+      // Ids are interpolated into the request path; see validate.ts.
       const appId = parseId('--app', opts.app);
       const collectionId = parseId('--collection', opts.collection);
 
@@ -202,6 +201,7 @@ export function collectionsCommand(program: Command): void {
           process.exit(1);
         }
 
+        const { default: inquirer } = await import('inquirer');
         const { confirmed } = await inquirer.prompt<{ confirmed: boolean }>([
           {
             type: 'confirm',
@@ -227,21 +227,6 @@ export function collectionsCommand(program: Command): void {
         console.log(`  public key: ${describePermissions(res.data.public_key_permissions)}`);
       }
     });
-}
-
-/**
- * A canonical positive decimal id, or exit. `Number()` alone also took `0x1`, `1e0`,
- * `1.0` and padded values as ids, and rounded past 2^53 to a different one.
- */
-function parseId(flag: string, raw: unknown): number {
-  const id = typeof raw === 'string' && /^[1-9][0-9]*$/.test(raw) ? Number(raw) : NaN;
-
-  if (!Number.isSafeInteger(id)) {
-    console.error(`${flag} must be a positive whole number, such as 42 (got ${JSON.stringify(raw)}).`);
-    process.exit(1);
-  }
-
-  return id;
 }
 
 function ensureLoggedIn(): void {
