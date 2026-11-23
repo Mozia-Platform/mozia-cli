@@ -546,14 +546,18 @@ jobs:
             cat > /tmp/start-core.sh \<<'SH'
             set -euo pipefail
             cd "$CORE_DIR"
-            pkill -f "artisan serve --host=127.0.0.1 --port=8133" 2>/dev/null || true
-            pkill -f "reverb:start --host=127.0.0.1 --port=18092" 2>/dev/null || true
-            pkill -f "queue:work database" 2>/dev/null || true
-            sleep 1
+            # By pid file, not pkill -f: the step's own shell command line contains these words.
+            for f in /tmp/core-serve.pid /tmp/core-reverb.pid /tmp/core-worker.pid; do
+              pid=$(cat "$f" 2>/dev/null || true)
+              case "$(ps -o args= -p "${pid:-0}" 2>/dev/null || true)" in *artisan*) kill "$pid" ;; esac
+            done
             php artisan config:clear > /dev/null
             PHP_CLI_SERVER_WORKERS=4 nohup php artisan serve --host=127.0.0.1 --port=8133 --no-reload >> /tmp/serve.log 2>&1 &
+            echo $! > /tmp/core-serve.pid
             nohup php artisan reverb:start --host=127.0.0.1 --port=18092 >> /tmp/reverb.log 2>&1 &
+            echo $! > /tmp/core-reverb.pid
             nohup php artisan queue:work database --queue=realtime,default --sleep=1 --tries=1 >> /tmp/worker.log 2>&1 &
+            echo $! > /tmp/core-worker.pid
             for i in $(seq 1 60); do
               curl -fs -o /dev/null "${MOZIA_LIVE_URL}/up" && php -r 'exit(@fsockopen("127.0.0.1",18092)?0:1);' && break
               sleep 1
