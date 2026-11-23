@@ -282,7 +282,7 @@ jobs:
               echo "job:        ${CIRCLE_JOB:-} #${CIRCLE_BUILD_NUM:-}"
               echo "os:         $(cmd //c ver | tr -d '\r' | grep -v '^$')"
               echo "uname:      $(uname -srm)"
-              echo "node:       $(command -v node) $(node --version) $(node -p 'process.platform+"/"+process.arch')"
+              echo "node:       $(command -v node) $(node --version) $(node -p '`${process.platform} ${process.arch}`')"
               echo "npm:        $(npm --version)"
               echo "python:     $(python --version 2>&1)"
               echo "autocrlf:   $(git config --get core.autocrlf || echo unset)"

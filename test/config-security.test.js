@@ -19,11 +19,12 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const ENTRY = join(ROOT, 'dist', 'index.js');
-const units = await import(join(ROOT, 'test', '.units', 'config.js'));
+// import() takes a URL: a bare `C:\...` path is read as the scheme `c:` on Windows.
+const units = await import(pathToFileURL(join(ROOT, 'test', '.units', 'config.js')).href);
 const POSIX = process.platform !== 'win32';
 
 const SCRATCH = mkdtempSync(join(tmpdir(), 'mozia-cli-sec-'));
