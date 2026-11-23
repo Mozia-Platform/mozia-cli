@@ -10,7 +10,7 @@ import { recordsCommand } from './commands/records.js';
 import { pushCommand } from './commands/push.js';
 import { functionsCommand } from './commands/functions.js';
 import { keysCommand } from './commands/keys.js';
-import { ApiError, NetworkError } from './api.js';
+import { ApiError, NetworkError, describeRetryAfter } from './api.js';
 import { CredentialStorageError } from './config.js';
 import { redact } from './redact.js';
 import { readFileSync } from 'node:fs';
@@ -59,11 +59,13 @@ program.parseAsync().catch((err: unknown) => {
       }
     }
 
-    if (err.status === 401) {
-      console.error('Run: mozia login');
+    if (err.status === 401 && err.code !== 'TWO_FACTOR_REQUIRED') {
+      // An expired token and a revoked one look the same to the client; neither is shown.
+      console.error('Your login expired or was revoked. Run: mozia login');
     }
-    if (err.status === 429 && err.retryAfter) {
-      console.error(`Retry after ${err.retryAfter} seconds.`);
+    const retry = err.status === 429 ? describeRetryAfter(err.retryAfter) : undefined;
+    if (retry) {
+      console.error(retry);
     }
     if (err.code === 'PUSH_UNAVAILABLE' || err.code === 'CLOUD_CODE_DISABLED') {
       console.error('This feature is not available on this Mozia server (Mozia Core 1.0 does not provide it). Nothing was changed.');

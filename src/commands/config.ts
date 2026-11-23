@@ -1,4 +1,4 @@
-import { getConfigPath, loadConfig, saveConfig } from '../config.js';
+import { getConfigPath, isExpired, loadConfig, saveConfig } from '../config.js';
 import { parseServerURL } from '../validate.js';
 import type { Command } from 'commander';
 
@@ -15,6 +15,9 @@ export function configCommand(program: Command): void {
       const display = {
         serverURL: config.serverURL,
         token: config.token ? `<redacted: ${config.token.length} characters>` : null,
+        // Not secret: when the server said the token stops working (null: no expiry given).
+        tokenExpiresAt: config.tokenExpiresAt ?? null,
+        tokenExpired: config.token ? isExpired(config) : null,
         configFile: getConfigPath(),
       };
       console.log(JSON.stringify(display, null, 2));
@@ -32,7 +35,7 @@ export function configCommand(program: Command): void {
       const sameServer = config.serverURL.replace(/\/+$/, '') === serverURL;
       const droppedToken = Boolean(config.token) && !sameServer;
 
-      saveConfig(droppedToken ? { serverURL } : { serverURL, token: config.token });
+      saveConfig(droppedToken ? { serverURL } : { serverURL, token: config.token, tokenExpiresAt: config.tokenExpiresAt });
       console.log(`Server URL set to ${serverURL}`);
       if (droppedToken) {
         console.log(`The stored token belonged to ${config.serverURL} and was removed. Run: mozia login`);

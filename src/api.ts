@@ -1,4 +1,4 @@
-import { loadConfig } from './config.js';
+import { isExpired, loadConfig } from './config.js';
 
 /** Core answered with an error envelope `{success:false, message, code, errors?}`. Exit 1. */
 export class ApiError extends Error {
@@ -25,6 +25,22 @@ export class NetworkError extends Error {
     super(`Cannot reach the Mozia server at ${serverURL}: ${reason}.`);
     this.name = 'NetworkError';
   }
+}
+
+/**
+ * A Retry-After header as one sentence: delta-seconds, or an HTTP date. Undefined when the
+ * header is missing or unreadable.
+ */
+export function describeRetryAfter(value: string | undefined, now: number = Date.now()): string | undefined {
+  if (value === undefined) return undefined;
+  const trimmed = value.trim();
+  if (/^[0-9]+$/.test(trimmed)) {
+    const seconds = Number(trimmed);
+    return `Try again in ${seconds} second${seconds === 1 ? '' : 's'}.`;
+  }
+  const at = Date.parse(trimmed);
+  if (!Number.isFinite(at)) return undefined;
+  return at <= now ? 'Try again now.' : `Try again after ${new Date(at).toISOString()}.`;
 }
 
 const DEFAULT_TIMEOUT_MS = 30_000;
@@ -62,7 +78,7 @@ function describeFailure(error: unknown, ms: number): string {
 
 export async function apiRequest<T>(
   path: string,
-  options: { method?: string; body?: unknown; noAuth?: boolean; serverURL?: string } = {},
+  options: { method?: string; body?: unknown; noAuth?: boolean; serverURL?: string; warnExpired?: boolean } = {},
 ): Promise<T> {
   const config = loadConfig();
   const base = (options.serverURL ?? config.serverURL).replace(/\/+$/, '');
@@ -75,6 +91,13 @@ export async function apiRequest<T>(
 
   if (!options.noAuth && config.token) {
     headers['Authorization'] = `Bearer ${config.token}`;
+    // The server decides (clocks differ), so the request still goes out; this only explains
+    // the 401 that will most likely follow.
+    if (options.warnExpired !== false && isExpired(config)) {
+      process.stderr.write(
+        `Warning: your login expired at ${new Date(config.tokenExpiresAt as string).toISOString()}. Run: mozia login\n`,
+      );
+    }
   }
 
   const ms = timeoutMs();

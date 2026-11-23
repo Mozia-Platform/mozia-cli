@@ -340,15 +340,22 @@ test('config show never prints the token or any part of it', async () => {
 });
 
 test('logout removes the token by atomic replacement and says the server token is not revoked', async () => {
+  // A Core that cannot revoke (Mozia Core 1.0 answers 404 to DELETE /api/cli/token): the
+  // token must still be removed locally, by the same atomic replacement.
+  const srv = createServer((req, res) => { req.resume(); req.on('end', () => { res.writeHead(404, { 'Content-Type': 'application/json' }); res.end('{"success":false,"message":"Not found."}'); }); });
+  await new Promise((r) => srv.listen(0, '127.0.0.1', r));
+  srv.unref();
+  const server = `http://127.0.0.1:${srv.address().port}`;
   const dir = fresh();
-  units.saveConfig({ serverURL: 'https://configured.example', token: TOKEN }, { dir });
+  units.saveConfig({ serverURL: server, token: TOKEN }, { dir });
   const before = inode(join(dir, 'config.json'));
   const r = await run(['logout'], { configDir: dir });
+  srv.close();
   assert.equal(r.code, 0, r.stderr);
   const left = readFileSync(join(dir, 'config.json'), 'utf8');
   assert.equal(left.includes(TOKEN), false);
   assert.equal(left.includes(TOKEN.split('|')[1]), false);
-  assert.deepEqual(JSON.parse(left), { serverURL: 'https://configured.example' }, 'the server selection is kept');
+  assert.deepEqual(JSON.parse(left), { serverURL: server }, 'the server selection is kept');
   assert.notEqual(inode(join(dir, 'config.json')), before);
   assert.deepEqual(readdirSync(dir), ['config.json']);
   if (POSIX) assert.equal(octal(mode(join(dir, 'config.json'))), '0600');

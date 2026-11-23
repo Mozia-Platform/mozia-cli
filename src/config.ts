@@ -24,6 +24,20 @@ const CONFIG_FILE_NAME = 'config.json';
 export interface CliConfig {
   serverURL: string;
   token?: string;
+  /** When the server said the token expires (ISO-8601, UTC). Absent: no expiry was given. */
+  tokenExpiresAt?: string;
+}
+
+/** An ISO-8601 instant as stored, or undefined for anything that is not a date. */
+export function parseExpiry(value: unknown): string | undefined {
+  if (typeof value !== 'string' || value === '' || !/^\d{4}-\d{2}-\d{2}T/.test(value)) return undefined;
+  return Number.isFinite(Date.parse(value)) ? value : undefined;
+}
+
+/** Whether a stored expiry has passed. A token without one never counts as expired here. */
+export function isExpired(config: Pick<CliConfig, 'tokenExpiresAt'>, now: number = Date.now()): boolean {
+  const at = config.tokenExpiresAt === undefined ? NaN : Date.parse(config.tokenExpiresAt);
+  return Number.isFinite(at) && at <= now;
 }
 
 /**
@@ -337,13 +351,16 @@ export function loadConfig(options: StorageOptions = {}): CliConfig {
     return { serverURL: DEFAULT_SERVER_URL };
   }
 
-  const { serverURL, token } = parsed as Record<string, unknown>;
+  const { serverURL, token, tokenExpiresAt } = parsed as Record<string, unknown>;
   const config: CliConfig = {
     serverURL: typeof serverURL === 'string' && serverURL !== '' ? serverURL : DEFAULT_SERVER_URL,
   };
   if (typeof token === 'string' && token !== '') {
     config.token = token;
     registerSecret(token);
+    // An expiry belongs to its token: it is only read, and only kept, next to one.
+    const expiry = parseExpiry(tokenExpiresAt);
+    if (expiry !== undefined) config.tokenExpiresAt = expiry;
   }
   return config;
 }
@@ -354,6 +371,8 @@ export function saveConfig(config: CliConfig, options: StorageOptions = {}): voi
   if (config.token) {
     stored.token = config.token;
     registerSecret(config.token);
+    const expiry = parseExpiry(config.tokenExpiresAt);
+    if (expiry !== undefined) stored.tokenExpiresAt = expiry;
   }
 
   writeSecureFile(r, `${JSON.stringify(stored, null, 2)}\n`);

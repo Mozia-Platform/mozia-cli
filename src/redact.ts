@@ -1,7 +1,8 @@
 /**
  * Removes credentials from text before it reaches the terminal: every secret this process
- * has seen (the stored token, a new token, a password) and anything shaped like one, so a
- * server error that echoes a header, or a stack trace, cannot print a token.
+ * has seen (the stored token, a new token, a password, a two-factor code or recovery code)
+ * and anything shaped like one, so a server error that echoes a header or a request body,
+ * or a stack trace, cannot print a token or a code.
  *
  * `keys create` prints the raw key it just made on purpose and does not go through here.
  */
@@ -25,5 +26,9 @@ export function redact(text: string): string {
   return out
     .replace(/\bBearer\s+(?!\[redacted\])[^\s"',;]+/gi, 'Bearer [redacted]')
     .replace(/\b\d+\|[A-Za-z0-9]{20,}/g, '[redacted token]')
-    .replace(/\bmz_[a-z]+_[A-Za-z0-9]{16,}/g, 'mz_[redacted key]');
+    .replace(/\bmz_[a-z]+_[A-Za-z0-9]{16,}/g, 'mz_[redacted key]')
+    // A request body echoed back: the values of the login's secret fields.
+    .replace(/"(password|code|recovery_code)"(\s*:\s*)"[^"]*"/g, '"$1"$2"[redacted]"')
+    // Fortify's recovery-code shape (10 + 10 characters joined by a hyphen).
+    .replace(/\b[A-Za-z0-9]{10}-[A-Za-z0-9]{10}\b/g, '[redacted code]');
 }
