@@ -11,7 +11,7 @@ import {
   renameSync,
   unlinkSync,
   writeFileSync,
-  type Stats,
+  type BigIntStats,
 } from 'node:fs';
 import { join, posix, win32 } from 'node:path';
 import { homedir } from 'node:os';
@@ -98,15 +98,24 @@ function resolve(options: StorageOptions): Resolved {
 const O_NOFOLLOW = constants.O_NOFOLLOW ?? 0;
 const O_DIRECTORY = constants.O_DIRECTORY ?? 0;
 
-const octal = (mode: number): string => (mode & 0o777).toString(8).padStart(4, '0');
+const octal = (mode: number | bigint): string => (Number(mode) & 0o777).toString(8).padStart(4, '0');
+
+/**
+ * Whether two stats describe the same file. Every stat here is taken with `bigint: true`:
+ * an NTFS file id is 64 bits, and as a Number two different ids above 2^53 can compare
+ * equal, which would let a swapped file pass the check. Exported for tests.
+ */
+export function sameFile(a: Pick<BigIntStats, 'dev' | 'ino'>, b: Pick<BigIntStats, 'dev' | 'ino'>): boolean {
+  return a.ino === b.ino && a.dev === b.dev;
+}
 
 function errnoCode(error: unknown): string | undefined {
   return (error as NodeJS.ErrnoException | undefined)?.code;
 }
 
-function lstatOrNull(path: string): Stats | null {
+function lstatOrNull(path: string): BigIntStats | null {
   try {
-    return lstatSync(path);
+    return lstatSync(path, { bigint: true });
   } catch (error) {
     if (errnoCode(error) === 'ENOENT') return null;
     throw new CredentialStorageError(`Cannot inspect ${path} (${errnoCode(error) ?? 'error'}).`);
@@ -160,16 +169,16 @@ function secureDirectory(r: Resolved, create: boolean): boolean {
   }
 
   try {
-    const held = fstatSync(fd);
-    if (!held.isDirectory() || held.ino !== st.ino || held.dev !== st.dev) {
+    const held = fstatSync(fd, { bigint: true });
+    if (!held.isDirectory() || !sameFile(held, st)) {
       throw new CredentialStorageError(`${r.dir} changed while it was being checked. Nothing was read or written.`);
     }
-    if (r.uid !== undefined && held.uid !== r.uid) {
+    if (r.uid !== undefined && Number(held.uid) !== r.uid) {
       throw new CredentialStorageError(
         `${r.dir} belongs to another user (uid ${held.uid}); mozia will not keep credentials in it.`,
       );
     }
-    if (held.mode & 0o077) {
+    if (Number(held.mode) & 0o077) {
       try {
         fchmodSync(fd, 0o700);
       } catch (error) {
@@ -209,17 +218,17 @@ function readSecureFile(r: Resolved): string | null {
   }
 
   try {
-    const held = fstatSync(fd);
-    if (!held.isFile() || held.ino !== st.ino || held.dev !== st.dev) {
+    const held = fstatSync(fd, { bigint: true });
+    if (!held.isFile() || !sameFile(held, st)) {
       throw new CredentialStorageError(`${r.file} changed while it was being read.`);
     }
     if (r.posixModes) {
-      if (r.uid !== undefined && held.uid !== r.uid) {
+      if (r.uid !== undefined && Number(held.uid) !== r.uid) {
         throw new CredentialStorageError(
           `${r.file} belongs to another user (uid ${held.uid}); mozia will not use credentials from it.`,
         );
       }
-      if (held.mode & 0o077) {
+      if (Number(held.mode) & 0o077) {
         try {
           fchmodSync(fd, 0o600);
         } catch (error) {
@@ -256,7 +265,7 @@ function writeSecureFile(r: Resolved, contents: string): void {
     if (!existing.isFile()) {
       throw new CredentialStorageError(`${r.file} exists and is not a regular file. Nothing was saved.`);
     }
-    if (r.posixModes && r.uid !== undefined && existing.uid !== r.uid) {
+    if (r.posixModes && r.uid !== undefined && Number(existing.uid) !== r.uid) {
       throw new CredentialStorageError(
         `${r.file} belongs to another user (uid ${existing.uid}); mozia will not replace it.`,
       );

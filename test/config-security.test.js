@@ -186,6 +186,18 @@ test('replacement is atomic: a new inode via rename, no temp or backup files rem
   assert.equal(readFileSync(join(dir, 'config.json'), 'utf8').includes(TOKEN), false);
 });
 
+test('the anti-swap check compares 64-bit file ids exactly (NTFS ids above 2^53)', () => {
+  // An NTFS file id keeps a sequence number in its top 16 bits, so real ids exceed 2^53.
+  // These two differ only in the lowest bit: equal as Numbers, different files all the same.
+  const a = { dev: 7n, ino: (5n << 48n) * 8n + 1n };
+  const b = { dev: 7n, ino: (5n << 48n) * 8n };
+  assert.ok(a.ino > 2n ** 53n);
+  assert.equal(Number(a.ino), Number(b.ino), 'precondition: the two ids collide as Numbers');
+  assert.equal(units.sameFile(a, b), false, 'a different file must not pass as the one that was checked');
+  assert.equal(units.sameFile(a, { dev: 7n, ino: a.ino }), true);
+  assert.equal(units.sameFile(a, { dev: 8n, ino: a.ino }), false, 'same id on another device is another file');
+});
+
 test('a failed write leaves the previous file intact and no temp file behind', { skip: !POSIX && 'POSIX modes' }, () => {
   const dir = fresh();
   units.saveConfig({ serverURL: 'http://a.test', token: TOKEN }, { dir });
