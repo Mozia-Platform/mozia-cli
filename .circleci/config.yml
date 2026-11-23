@@ -6,12 +6,40 @@
 #
 # Cost controls (CircleCI Free plan, Docker small = 5 credits/min): the same Linux job on the
 # three supported Node lines plus one Windows job, on the branches in the filter only; no orbs,
-# no schedules, no parallelism. No secrets are needed.
+# no schedules, no parallelism. The `checks` workflow needs no secrets.
+#
+# MANUAL `live` workflow (run_live=true on a manually triggered pipeline, then an approval):
+# the installed tarball's `mozia` against a disposable Mozia Core started inside the job
+# (PHP 8.4, PostgreSQL 16, Reverb and a queue worker), once at Core main (Mozia Core 1.0.0,
+# the non-2FA command suite) and once at the Core branch that implements
+# CLI-TOKEN-CONTRACT-03 (two-factor login, token expiry, server-side logout). Core is private:
+# those jobs read MOZIA_CORE_DEPLOY_KEY_B64 (a read-only deploy key for mozia-core only) from
+# the restricted context `mozia-core-read`. The key is never printed and is deleted right
+# after the clone. Synthetic throwaway accounts only; nothing leaves the job.
 #
 # The pseudo-terminal tests (test/helpers/pty-run.py) need python3; cimg/node is built on
 # cimg/base, which installs it (python-is-python3).
 
 version: 2.1
+
+parameters:
+  run_live:
+    type: boolean
+    default: false
+    description: Run the live jobs against a disposable Mozia Core (manual pipeline + approval).
+  core_main_sha:
+    type: string
+    # Mozia-Platform/mozia-core main at the Core 1.0.0 release.
+    default: 3fd73f4da3985c2c58a77a368c12f2d37638c1ef
+    description: Exact mozia-core commit for the Core 1.0.0 (non-2FA) live run.
+  core_2fa_ref:
+    type: string
+    default: rc/core-n1-n2-01
+    description: mozia-core branch (or commit) implementing CLI-TOKEN-CONTRACT-03.
+  core_2fa_sha:
+    type: string
+    default: ""
+    description: If set, the commit core_2fa_ref must resolve to (the job fails otherwise).
 
 # Pinned exactly. Verified on Docker Hub (active, amd64): 22.23.4 on 2026-11-14; 20.20.2 (the
 # last Node 20 image) and 24.22.3 on 2026-11-23. package.json supports Node >= 20.
@@ -23,6 +51,16 @@ executors:
     docker:
       - image: cimg/node:<< parameters.version >>
     resource_class: small
+  # A disposable Mozia Core: PHP 8.4 with pdo_pgsql, and PostgreSQL 16 as a service container.
+  core:
+    docker:
+      - image: cimg/php:8.4.27
+      - image: cimg/postgres:16.15
+        environment:
+          POSTGRES_USER: mozq
+          POSTGRES_PASSWORD: ci-disposable
+          POSTGRES_DB: mozq_cli
+    resource_class: medium
   # A dated machine image, not :current. Node is installed per job from nodejs.org (pinned
   # version, SHA-256 checked), so the image's own Node does not matter.
   windows:
@@ -111,6 +149,25 @@ commands:
                 fail("the JUnit report does not match the TAP summary")
             PY
 
+  live-summary:
+    parameters:
+      file:
+        type: string
+      min:
+        type: integer
+    steps:
+      - run:
+          name: Live summary (<< parameters.file >>, at least << parameters.min >> tests, none failed or skipped)
+          when: always
+          command: |
+            set -euo pipefail
+            f=<< parameters.file >>
+            n() { awk -v k="# $1" 'index($0, k" ")==1 {print $3}' "$f" | tail -1; }
+            tests=$(n tests); fail=$(n fail); skipped=$(n skipped); todo=$(n todo); cancelled=$(n cancelled)
+            echo "$f: tests=${tests:-?} pass=$(n pass) fail=${fail:-?} skipped=${skipped:-?} todo=${todo:-?} cancelled=${cancelled:-?}" | tee -a test-results/summary.txt
+            [ -n "$tests" ] && [ "$tests" -ge << parameters.min >> ] || { echo "expected at least << parameters.min >> tests"; exit 1; }
+            [ "$fail" -eq 0 ] && [ "$cancelled" -eq 0 ] && [ "$skipped" -eq 0 ] && [ "$todo" -eq 0 ] || { echo "failures, skips or todos"; exit 1; }
+
 jobs:
   cli-checks:
     parameters:
@@ -163,7 +220,7 @@ jobs:
           junit: test-results/node/junit.xml
           tap: test-results/tests.txt
       - run:
-          name: Suite summary (at least 164 tests, none skipped, terminal and security tests ran)
+          name: Suite summary (at least 195 tests, none skipped, terminal, security and token-lifecycle tests ran)
           when: always
           command: |
             set -euo pipefail
@@ -171,7 +228,7 @@ jobs:
             n() { awk -v k="# $1" 'index($0, k" ")==1 {print $3}' "$f" | tail -1; }
             tests=$(n tests); fail=$(n fail); skipped=$(n skipped); todo=$(n todo); cancelled=$(n cancelled)
             echo "tests=${tests:-?} fail=${fail:-?} skipped=${skipped:-?} todo=${todo:-?} cancelled=${cancelled:-?}" | tee test-results/summary.txt
-            [ -n "$tests" ] && [ "$tests" -ge 164 ] || { echo "expected at least 164 tests"; exit 1; }
+            [ -n "$tests" ] && [ "$tests" -ge 195 ] || { echo "expected at least 195 tests"; exit 1; }
             [ "$fail" -eq 0 ] && [ "$cancelled" -eq 0 ] && [ "$skipped" -eq 0 ] && [ "$todo" -eq 0 ] || { echo "failures, skips or todos"; exit 1; }
             # The interactive confirmation is only reachable on a terminal; make sure those ran.
             grep -E '^ok [0-9]+ - on a terminal, --public-read answered "n"' "$f"
@@ -183,6 +240,16 @@ jobs:
             grep -E '^ok [0-9]+ - replacement is atomic' "$f"
             grep -E '^ok [0-9]+ - mozia login leaves ~/.mozia 0700 and config.json 0600' "$f"
             grep -E '^ok [0-9]+ - an unreachable server prints one line naming the URL, no stack trace, exit 3' "$f"
+            # CLI-TOKEN-CONTRACT-03: two-factor login (masked terminal prompts, stdin), codes kept
+            # out of argv and output, expiry, and logout revoking on the server first.
+            grep -E '^ok [0-9]+ - 2FA on a terminal: TWO_FACTOR_REQUIRED leads to a masked code prompt' "$f"
+            grep -E '^ok [0-9]+ - 2FA on a terminal: Enter at the code prompt switches to a masked recovery-code prompt' "$f"
+            grep -E '^ok [0-9]+ - 2FA with --password-stdin: line 2 is the code' "$f"
+            grep -E '^ok [0-9]+ - 2FA: a wrong code is a clear refusal' "$f"
+            grep -E '^ok [0-9]+ - codes have no command-line flag' "$f"
+            grep -E '^ok [0-9]+ - a server that echoes the code or recovery code back has it redacted' "$f"
+            grep -E '^ok [0-9]+ - logout revokes the token with DELETE /api/cli/token, then removes it locally' "$f"
+            grep -E '^ok [0-9]+ - logout when the server is unreachable removes the token locally' "$f"
       - run:
           name: The built CLI runs, and the permissions command is wired up
           command: |
@@ -320,15 +387,15 @@ jobs:
             n() { awk -v k="# $1" 'index($0, k" ")==1 {print $3}' "$f" | tail -1; }
             tests=$(n tests); fail=$(n fail); skipped=$(n skipped); todo=$(n todo); cancelled=$(n cancelled)
             echo "tests=${tests:-?} fail=${fail:-?} skipped=${skipped:-?} todo=${todo:-?} cancelled=${cancelled:-?}" | tee test-results/summary.txt
-            [ -n "$tests" ] && [ "$tests" -ge 164 ] || { echo "expected at least 164 tests"; exit 1; }
+            [ -n "$tests" ] && [ "$tests" -ge 195 ] || { echo "expected at least 195 tests"; exit 1; }
             [ "$fail" -eq 0 ] && [ "$cancelled" -eq 0 ] && [ "$todo" -eq 0 ] || { echo "failures, cancellations or todos"; exit 1; }
             # Every skip must be one of the declared POSIX-only reasons: 9 mode/ownership tests
-            # and 3 pseudo-terminal tests.
+            # and 6 pseudo-terminal tests (3 of them the two-factor prompts).
             skips=$(grep -E '^ok [0-9]+ - .* # SKIP' "$f" | tr -d '\r' || true)
             printf '%s\n' "$skips" | tee test-results/skipped.txt
             other=$(printf '%s\n' "$skips" | grep -vE '# SKIP (POSIX modes|POSIX ownership|needs a POSIX pseudo-terminal \(Python pty is Unix-only\))$' | grep -v '^$' || true)
             [ -z "$other" ] || { echo "unexpected skips:"; echo "$other"; exit 1; }
-            [ "$skipped" -eq 12 ] || { echo "expected exactly 12 POSIX-only skips, got $skipped"; exit 1; }
+            [ "$skipped" -eq 15 ] || { echo "expected exactly 15 POSIX-only skips, got $skipped"; exit 1; }
             # The win32 credential-store tests and the platform-independent security tests ran.
             for t in \
               'Windows: no POSIX mode or ownership enforcement, an ACL notice instead, symlinks still refused' \
@@ -341,7 +408,13 @@ jobs:
               'mozia login into a symlinked config file exits 4' \
               'config show never prints the token or any part of it' \
               'logout removes the token by atomic replacement' \
-              'an unreachable server prints one line naming the URL, no stack trace, exit 3'; do
+              'an unreachable server prints one line naming the URL, no stack trace, exit 3' \
+              '2FA with --password-stdin: line 2 is the code, sent only after Core asks for it' \
+              '2FA with --password-stdin --recovery-code: line 2 is sent as the recovery code' \
+              'codes have no command-line flag' \
+              'a server that echoes the code or recovery code back has it redacted' \
+              'logout revokes the token with DELETE /api/cli/token, then removes it locally' \
+              'logout when the server is unreachable removes the token locally'; do
               grep -F -- "- $t" "$f" | grep -E '^ok [0-9]+ - ' | grep -v '# SKIP' || { echo "did not run and pass: $t"; exit 1; }
             done
       - run:
@@ -377,9 +450,182 @@ jobs:
           path: test-results
           destination: cli-windows
 
+  # MANUAL. The installed tarball's `mozia` against a disposable Mozia Core in this job.
+  # contract_03 false: Core 1.0.0, the command suite (test/live/cli-live.test.mjs).
+  # contract_03 true: a Core implementing CLI-TOKEN-CONTRACT-03, the command suite in its
+  # contract-03 mode (expiry stored, logout revokes) and the two-factor suite
+  # (test/live/cli-2fa.live.test.mjs: 2FA enabled for a throwaway account through Fortify).
+  cli-live:
+    executor: core
+    parameters:
+      core_ref:
+        type: string
+      expect_sha:
+        type: string
+        default: ""
+      contract_03:
+        type: boolean
+    environment:
+      CORE_DIR: /home/circleci/mozia-core
+      MOZIA_LIVE_URL: http://127.0.0.1:8133
+    steps:
+      - checkout
+      - run:
+          name: Read-only checkout of mozia-core (deploy key from the mozia-core-read context)
+          command: |
+            set -euo pipefail
+            if [ -z "${MOZIA_CORE_DEPLOY_KEY_B64:-}" ]; then
+              echo "MOZIA_CORE_DEPLOY_KEY_B64 is not available: attach the restricted context 'mozia-core-read'. Nothing was run."
+              exit 1
+            fi
+            trap 'rm -f ~/.ssh/mozia_core_ro' EXIT
+            install -d -m 700 ~/.ssh
+            printf '%s' "$MOZIA_CORE_DEPLOY_KEY_B64" | base64 -d > ~/.ssh/mozia_core_ro
+            chmod 600 ~/.ssh/mozia_core_ro
+            # GitHub's published ed25519 host key (docs.github.com "GitHub's SSH key fingerprints")
+            echo 'github.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl' >> ~/.ssh/known_hosts
+            GIT_SSH_COMMAND='ssh -i ~/.ssh/mozia_core_ro -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes' \
+              git clone --quiet --no-tags git@github.com:Mozia-Platform/mozia-core.git "$CORE_DIR"
+            rm -f ~/.ssh/mozia_core_ro
+            ref='<< parameters.core_ref >>'
+            if [[ "$ref" =~ ^[0-9a-f]{40}$ ]]; then sha=$ref; else sha=$(git -C "$CORE_DIR" rev-parse --verify "origin/${ref}^{commit}"); fi
+            git -C "$CORE_DIR" checkout --quiet "$sha"
+            test "$(git -C "$CORE_DIR" rev-parse HEAD)" = "$sha"
+            expect='<< parameters.expect_sha >>'
+            if [ -n "$expect" ] && [ "$sha" != "$expect" ]; then
+              echo "mozia-core $ref is at $sha, not the expected $expect"; exit 1
+            fi
+            mkdir -p test-results
+            echo "mozia-core $ref -> $sha ($(git -C "$CORE_DIR" log -1 --format='%s'))" | tee test-results/core.txt
+      - run:
+          name: Node.js 22.23.4 (pinned, checksum-verified)
+          command: |
+            set -euo pipefail
+            NODE=node-v22.23.4-linux-x64
+            curl -fsSLo /tmp/node.tar.gz "https://nodejs.org/dist/v22.23.4/${NODE}.tar.gz"
+            echo "b8492284c76a54baf58d61668dd0e41ee0fc98adabf9503d30f05d08f55b4406  /tmp/node.tar.gz" | sha256sum -c -
+            sudo tar -xzf /tmp/node.tar.gz -C /usr/local --strip-components=1
+            node --version
+      - run:
+          name: Core dependencies (composer install from composer.lock)
+          command: cd "$CORE_DIR" && composer install --no-interaction --prefer-dist --no-progress
+      - run:
+          name: Core environment (throwaway values for this job only) and migrations on PostgreSQL 16
+          command: |
+            set -euo pipefail
+            cd "$CORE_DIR"
+            cp .env.example .env
+            php artisan key:generate --no-interaction
+            {
+              echo "APP_ENV=local"; echo "APP_DEBUG=false"; echo "APP_URL=${MOZIA_LIVE_URL}"
+              echo "DB_CONNECTION=pgsql"; echo "DB_HOST=127.0.0.1"; echo "DB_PORT=5432"
+              echo "DB_DATABASE=mozq_cli"; echo "DB_USERNAME=mozq"; echo "DB_PASSWORD=ci-disposable"
+              echo "CACHE_STORE=file"; echo "SESSION_DRIVER=file"; echo "QUEUE_CONNECTION=database"
+              echo "MOZIA_REGISTRATION_ENABLED=true"; echo "MOZIA_REGISTRATION_PER_MINUTE=100"
+              echo "REVERB_APP_ID=mozq"; echo "REVERB_APP_KEY=mozqkey"; echo "REVERB_APP_SECRET=$(php -r 'echo bin2hex(random_bytes(24));')"
+              echo "REVERB_HOST=127.0.0.1"; echo "REVERB_PORT=18092"; echo "REVERB_SCHEME=http"
+              echo "REVERB_SERVER_HOST=127.0.0.1"; echo "REVERB_SERVER_PORT=18092"; echo "REVERB_SCALING_ENABLED=false"
+              echo "BROADCAST_CONNECTION=reverb"
+            } >> .env
+            for i in $(seq 1 60); do php -r 'exit(@fsockopen("127.0.0.1",5432)?0:1);' && break; sleep 1; done
+            php artisan migrate --force --no-interaction
+      - run:
+          name: Start Core (artisan serve, Reverb, queue worker)
+          command: |
+            set -euo pipefail
+            cd "$CORE_DIR"
+            php artisan config:clear
+            PHP_CLI_SERVER_WORKERS=4 nohup php artisan serve --host=127.0.0.1 --port=8133 --no-reload > /tmp/serve.log 2>&1 &
+            nohup php artisan reverb:start --host=127.0.0.1 --port=18092 > /tmp/reverb.log 2>&1 &
+            nohup php artisan queue:work database --queue=realtime,default --sleep=1 --tries=1 > /tmp/worker.log 2>&1 &
+            for i in $(seq 1 60); do
+              curl -fs -o /dev/null "${MOZIA_LIVE_URL}/up" && php -r 'exit(@fsockopen("127.0.0.1",18092)?0:1);' && break
+              sleep 1
+            done
+            curl -fs -o /dev/null "${MOZIA_LIVE_URL}/up"
+            php -r 'exit(@fsockopen("127.0.0.1",18092)?0:1);'
+            {
+              echo "php:        $(php -r 'echo PHP_VERSION;')"
+              echo "postgres:   $(php -r '$p=new PDO("pgsql:host=127.0.0.1;dbname=mozq_cli","mozq","ci-disposable"); echo $p->query("show server_version")->fetchColumn();')"
+              echo "core /up:   $(curl -s -o /dev/null -w '%{http_code}' "${MOZIA_LIVE_URL}/up"); reverb 127.0.0.1:18092 listening"
+            } | tee -a test-results/core.txt
+      - restore_cache:
+          keys:
+            - npm-v1-live-node22.23.4-{{ checksum "package-lock.json" }}
+      - run:
+          name: npm ci, build, pack, and a global install of the tarball (the CLI under test)
+          command: |
+            set -euo pipefail
+            npm ci --no-audit --no-fund
+            npm run build
+            mkdir -p test-results/pack
+            npm pack --pack-destination test-results/pack --silent > /dev/null
+            prefix=$(mktemp -d)
+            npm install -g --prefix "$prefix" --no-audit --no-fund "$(ls "$PWD"/test-results/pack/*.tgz)"
+            echo "export MOZIA_CLI_BIN=$prefix/bin/mozia" >> "$BASH_ENV"
+            echo "cli:        $prefix/bin/mozia $("$prefix/bin/mozia" --version) (node $(node --version))" | tee -a test-results/core.txt
+      - save_cache:
+          key: npm-v1-live-node22.23.4-{{ checksum "package-lock.json" }}
+          paths:
+            - ~/.npm
+      - run:
+          name: Live command suite (test/live/cli-live.test.mjs)
+          no_output_timeout: 15m
+          command: |
+            set -uo pipefail
+            mkdir -p test-results/junit
+            if << parameters.contract_03 >>; then export MOZIA_LIVE_CLI_CONTRACT=03; fi
+            MOZIA_LIVE_REGISTER=1 node --test --test-concurrency=1 \
+              --test-reporter=tap --test-reporter-destination=stdout \
+              --test-reporter=junit --test-reporter-destination=test-results/junit/live-commands.xml \
+              test/live/cli-live.test.mjs 2>&1 | tee test-results/live-commands.txt
+            exit ${PIPESTATUS[0]}
+      - junit-for-circleci:
+          junit: test-results/junit/live-commands.xml
+          tap: test-results/live-commands.txt
+      - live-summary:
+          file: test-results/live-commands.txt
+          min: 18
+      - when:
+          condition: << parameters.contract_03 >>
+          steps:
+            - run:
+                name: Live two-factor suite (test/live/cli-2fa.live.test.mjs)
+                no_output_timeout: 15m
+                command: |
+                  set -uo pipefail
+                  # The command suite used part of Core's CLI-login budget (5 a minute per address).
+                  sleep 61
+                  node --test --test-concurrency=1 \
+                    --test-reporter=tap --test-reporter-destination=stdout \
+                    --test-reporter=junit --test-reporter-destination=test-results/junit/live-2fa.xml \
+                    test/live/cli-2fa.live.test.mjs 2>&1 | tee test-results/live-2fa.txt
+                  exit ${PIPESTATUS[0]}
+            - junit-for-circleci:
+                junit: test-results/junit/live-2fa.xml
+                tap: test-results/live-2fa.txt
+            - live-summary:
+                file: test-results/live-2fa.txt
+                min: 7
+      - run:
+          name: Server logs (on failure, secrets masked)
+          when: on_fail
+          command: |
+            mkdir -p test-results/logs
+            cp /tmp/serve.log /tmp/reverb.log /tmp/worker.log test-results/logs/ 2>/dev/null || true
+            tail -n 200 "$CORE_DIR/storage/logs/laravel.log" 2>/dev/null \
+              | sed -E 's/(APP_KEY|_SECRET|_TOKEN|PASSWORD)([=:"'"'"' ]+)[^[:space:]"'"'"',}]+/\1\2***/g' > test-results/logs/laravel-tail.txt || true
+      - store_test_results:
+          path: test-results/junit
+      - store_artifacts:
+          path: test-results
+          destination: cli-live
+
 workflows:
   # Automatic: main and review branches only.
   checks:
+    when:
+      not: << pipeline.parameters.run_live >>
     jobs:
       - cli-checks:
           name: cli-checks
@@ -402,3 +648,26 @@ workflows:
           name: cli-windows-node22
           node: 22.23.4
           filters: *review-branches
+
+  # Manual only: trigger a pipeline on this branch with run_live=true, then approve the hold.
+  live:
+    when: << pipeline.parameters.run_live >>
+    jobs:
+      - approve-live:
+          type: approval
+      - cli-live:
+          name: cli-live-core-main
+          core_ref: << pipeline.parameters.core_main_sha >>
+          expect_sha: << pipeline.parameters.core_main_sha >>
+          contract_03: false
+          context: mozia-core-read
+          requires:
+            - approve-live
+      - cli-live:
+          name: cli-live-core-2fa
+          core_ref: << pipeline.parameters.core_2fa_ref >>
+          expect_sha: << pipeline.parameters.core_2fa_sha >>
+          contract_03: true
+          context: mozia-core-read
+          requires:
+            - approve-live
