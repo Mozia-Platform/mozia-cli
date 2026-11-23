@@ -127,7 +127,9 @@ test('login without a terminal and without credentials refuses instead of prompt
   assert.equal(existsSync(join(dir, 'config.json')), false);
 });
 
-test('login on a terminal prompts for the password and does not echo it', async () => {
+// Python's pty module is Unix-only (it needs termios): on Windows there is no terminal to give
+// the CLI from here. The prompt is platform-independent; this runs on Linux and macOS.
+test('login on a terminal prompts for the password and does not echo it', { skip: process.platform === 'win32' && 'needs a POSIX pseudo-terminal (Python pty is Unix-only)' }, async () => {
   const s = await core({ 'POST /api/cli/token': loginOk });
   const dir = freshDir();
   const out = await new Promise((resolve) => {
