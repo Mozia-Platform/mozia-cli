@@ -137,7 +137,10 @@ trace).
 - `test/live/cli-2fa.live.test.mjs` (`npm run test:live:2fa`, against a disposable Core with
   contract 03): turns on 2FA for a throwaway account through Fortify, then proves a password-only
   login is refused, a TOTP computed from the secret is accepted, a recovery code works exactly
-  once, and logout revokes the token on the server.
+  once, and logout revokes the token on the server. A second throwaway account logs in before it
+  has 2FA: its CLI token keeps working while 2FA is only enabled or a wrong confirmation code is
+  sent, gets 401 once 2FA is confirmed (needs a Core that revokes CLI tokens on confirmation),
+  and the next login needs a code.
 
 - `test/permissions-contract.test.js` asserts the exact method, path and body that
   `collections permissions` sends for every flag, and that refused ids, refused actions, a declined

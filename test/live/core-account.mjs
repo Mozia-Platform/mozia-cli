@@ -118,10 +118,12 @@ export function totpSource(secret) {
 }
 
 /**
- * Turns on two-factor authentication for the session's account through Fortify's own routes
- * (confirm password, enable, read the secret, confirm with a code, read the recovery codes).
+ * Starts two-factor setup for the session's account through Fortify's own routes (confirm
+ * password, enable, read the secret) WITHOUT confirming it. `confirm(code)` then posts a code
+ * to Fortify's confirmation route and returns its { status, json }; `recoveryCodes()` reads the
+ * recovery codes once setup is confirmed.
  */
-export async function enableTwoFactor(account) {
+export async function startTwoFactor(account) {
   const { session, password } = account;
   const step = async (method, path, body, ok) => {
     const r = await session.request(method, path, body);
@@ -132,11 +134,30 @@ export async function enableTwoFactor(account) {
   await step('POST', '/user/two-factor-authentication', {}, [200, 204]);
   const { secretKey } = await step('GET', '/user/two-factor-secret-key', undefined, [200]);
   if (typeof secretKey !== 'string' || secretKey === '') throw new Error('no two-factor secret was returned');
-  const codes = totpSource(secretKey);
-  await step('POST', '/user/confirmed-two-factor-authentication', { code: await codes.next() }, [200, 204]);
-  const recovery = await step('GET', '/user/two-factor-recovery-codes', undefined, [200]);
-  if (!Array.isArray(recovery) || recovery.length === 0) throw new Error('no recovery codes were returned');
-  return { secretKey, codes, recovery };
+  return {
+    secretKey,
+    codes: totpSource(secretKey),
+    confirm: (code) => session.request('POST', '/user/confirmed-two-factor-authentication', { code }),
+    async recoveryCodes() {
+      const recovery = await step('GET', '/user/two-factor-recovery-codes', undefined, [200]);
+      if (!Array.isArray(recovery) || recovery.length === 0) throw new Error('no recovery codes were returned');
+      return recovery;
+    },
+  };
+}
+
+/**
+ * Turns on two-factor authentication for the session's account through Fortify's own routes
+ * (confirm password, enable, read the secret, confirm with a code, read the recovery codes).
+ */
+export async function enableTwoFactor(account) {
+  const setup = await startTwoFactor(account);
+  const confirmed = await setup.confirm(await setup.codes.next());
+  if (![200, 204].includes(confirmed.status)) {
+    throw new Error(`POST /user/confirmed-two-factor-authentication -> ${confirmed.status} ${JSON.stringify(confirmed.json)?.slice(0, 200)}`);
+  }
+  const recovery = await setup.recoveryCodes();
+  return { secretKey: setup.secretKey, codes: setup.codes, recovery };
 }
 
 /**

@@ -462,7 +462,8 @@ jobs:
   # contract_03 false: Core 1.0.0, the command suite (test/live/cli-live.test.mjs).
   # contract_03 true: a Core implementing CLI-TOKEN-CONTRACT-03, the command suite in its
   # contract-03 mode (expiry stored, logout revokes) and the two-factor suite
-  # (test/live/cli-2fa.live.test.mjs: 2FA enabled for a throwaway account through Fortify).
+  # (test/live/cli-2fa.live.test.mjs: 2FA enabled for a throwaway account through Fortify,
+  # and an existing CLI token revoked when 2FA is confirmed; needs that Core fix).
   cli-live:
     executor: core
     parameters:
@@ -630,7 +631,7 @@ jobs:
                 tap: test-results/live-2fa.txt
             - live-summary:
                 file: test-results/live-2fa.txt
-                min: 7
+                min: 8
       - run:
           name: Server logs (on failure, secrets masked)
           when: on_fail

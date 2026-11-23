@@ -10,6 +10,12 @@
 // it through Core's own Fortify routes (confirm password, enable, secret key, confirm with a
 // code, recovery codes). TOTP codes are computed here from that secret. Core throttles CLI
 // logins (5 a minute per client); the suite waits for a new window instead of hitting it.
+//
+// A second throwaway account logs in with the CLI BEFORE it has two-factor authentication,
+// then turns it on: the suite checks that Core revokes the account's existing CLI token when
+// (and only when) two-factor setup is confirmed. That needs a Core that revokes CLI tokens on
+// 2FA confirmation (Core #3 rc/core-n1-n2-01 with that fix); Core 1.0.0 does not, and this
+// suite only runs against a contract-03 Core (CI: the live-core-2fa workflow).
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
@@ -17,7 +23,7 @@ import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, statSy
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { registerAccount, enableTwoFactor, loginBudget } from './core-account.mjs';
+import { registerAccount, enableTwoFactor, startTwoFactor, loginBudget } from './core-account.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const BASE = (process.env.MOZIA_LIVE_URL ?? '').replace(/\/+$/, '');
@@ -32,10 +38,12 @@ const POSIX = process.platform !== 'win32';
 
 const account = await registerAccount(BASE, 'cli-2fa');
 const twoFactor = await enableTwoFactor(account);
+// Registered now, two-factor turned on later by the revocation test.
+const late = await registerAccount(BASE, 'cli-2fa-late');
 const budget = loginBudget();
 
 // Every secret the suite handles, and everything the CLI printed, for the final check.
-const secrets = new Set([account.password, ...twoFactor.recovery]);
+const secrets = new Set([account.password, ...twoFactor.recovery, late.password]);
 const transcript = [];
 
 function run(args, { input, dir = CONFIG_DIR } = {}) {
@@ -65,7 +73,7 @@ function run(args, { input, dir = CONFIG_DIR } = {}) {
 const configFile = join(CONFIG_DIR, 'config.json');
 const stored = () => (existsSync(configFile) ? JSON.parse(readFileSync(configFile, 'utf8')) : undefined);
 const mode = (p) => (statSync(p).mode & 0o777).toString(8).padStart(4, '0');
-const login = (extra = []) => ['login', '--server', BASE, '--email', account.email, '--password-stdin', ...extra];
+const login = (extra = [], email = account.email) => ['login', '--server', BASE, '--email', email, '--password-stdin', ...extra];
 const apps = (token) => fetch(`${BASE}/api/apps`, { headers: { Accept: 'application/json', Authorization: `Bearer ${token}` } });
 const state = {};
 
@@ -166,6 +174,71 @@ test('logout revokes the token on Core first: the old token then gets 401, and i
   assert.equal(after.code, 1);
   assert.match(after.stderr, /\(HTTP 401/);
   assert.match(after.stderr, /Your login expired or was revoked\. Run: mozia login/);
+});
+
+test('confirming 2FA revokes the existing CLI token: enable alone and a wrong code do not; then a code is required', async () => {
+  const dir = join(SCRATCH, 'late');
+  const lateFile = join(dir, 'config.json');
+  const lateStored = () => (existsSync(lateFile) ? JSON.parse(readFileSync(lateFile, 'utf8')) : undefined);
+  const lateApps = () => run(['apps', 'list'], { dir });
+
+  // 1. No two-factor yet: a password-only CLI login works and its token is accepted.
+  await budget(1);
+  const first = await run(login([], late.email), { input: `${late.password}\n`, dir });
+  assert.equal(first.code, 0, first.stderr);
+  const oldToken = lateStored()?.token;
+  assert.match(oldToken ?? '', /^\d+\|\S{40,}$/);
+  secrets.add(oldToken);
+  assert.equal((await apps(oldToken)).status, 200);
+  assert.equal((await lateApps()).code, 0, 'the CLI works with the password-only token');
+
+  // 2. Two-factor enabled through Fortify but NOT confirmed: the token still works.
+  const setup = await startTwoFactor(late);
+  secrets.add(setup.secretKey);
+  assert.equal((await apps(oldToken)).status, 200, 'enabling (without confirming) 2FA does not revoke the CLI token');
+  assert.equal((await lateApps()).code, 0);
+
+  // 3. A wrong confirmation code: Fortify refuses it (422), 2FA stays unconfirmed, the token still works.
+  const wrong = setup.codes.wrong();
+  secrets.add(wrong);
+  const refused = await setup.confirm(wrong);
+  assert.equal(refused.status, 422, `a wrong confirmation code is refused: ${refused.status}`);
+  assert.equal((await apps(oldToken)).status, 200, 'a failed confirmation does not revoke the CLI token');
+  assert.equal((await lateApps()).code, 0);
+
+  // 4. A valid TOTP code confirms 2FA: the old CLI token is revoked on Core.
+  const confirmCode = await setup.codes.next();
+  secrets.add(confirmCode);
+  const confirmed = await setup.confirm(confirmCode);
+  assert.ok([200, 204].includes(confirmed.status), `2FA is confirmed: ${confirmed.status}`);
+  for (const code of await setup.recoveryCodes()) secrets.add(code);
+  assert.equal((await apps(oldToken)).status, 401, 'confirming 2FA revokes the existing CLI token');
+  const revoked = await lateApps();
+  assert.equal(revoked.code, 1);
+  assert.match(revoked.stderr, /\(HTTP 401/);
+  assert.match(revoked.stderr, /Your login expired or was revoked\. Run: mozia login/);
+
+  // 5. A password-only CLI login is now refused (TWO_FACTOR_REQUIRED): nothing new stored.
+  await budget(1);
+  const passwordOnly = await run(login([], late.email), { input: `${late.password}\n`, dir });
+  assert.equal(passwordOnly.code, 1);
+  assert.match(passwordOnly.stderr, /two-factor authentication/);
+  assert.match(passwordOnly.stderr, /second line/);
+  assert.equal(lateStored()?.token, oldToken, 'a refused login leaves the stored (revoked) token as it was');
+
+  // 6. With a TOTP code the login succeeds: a new token that works; the old one stays revoked.
+  await budget(2);
+  const code = await setup.codes.next();
+  secrets.add(code);
+  const again = await run(login([], late.email), { input: `${late.password}\n${code}\n`, dir });
+  assert.equal(again.code, 0, again.stderr);
+  const newToken = lateStored()?.token;
+  assert.match(newToken ?? '', /^\d+\|\S{40,}$/);
+  secrets.add(newToken);
+  assert.notEqual(newToken, oldToken);
+  assert.equal((await apps(newToken)).status, 200);
+  assert.equal((await apps(oldToken)).status, 401);
+  assert.equal((await lateApps()).code, 0);
 });
 
 test('no password, code, recovery code or token appeared in any output (MOZIA_DEBUG=1 throughout)', () => {
