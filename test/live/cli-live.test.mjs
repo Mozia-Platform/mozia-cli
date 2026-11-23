@@ -7,6 +7,11 @@
 //                                                     enabled; never point this at a real server)
 //   MOZIA_CLI_BIN        the `mozia` executable to test (default: node dist/index.js), e.g.
 //                        the binary of a clean `npm install -g` of the packed tarball
+//   MOZIA_LIVE_CLI_CONTRACT=03  the Core under test implements CLI-TOKEN-CONTRACT-03 (CLI
+//                        tokens carry expires_at, DELETE /api/cli/token revokes); unset, the
+//                        suite expects Mozia Core 1.0.0 (no expiry, no revoke endpoint)
+//
+// Two-factor login is covered by test/live/cli-2fa.live.test.mjs (contract 03 only).
 //
 // It creates an app, collections, records and keys on that instance. Core's CLI login is
 // throttled to 5 per minute per client; this suite logs in 4 times.
@@ -85,7 +90,9 @@ if (!creds) {
   process.exit(1);
 }
 
+const CONTRACT_03 = process.env.MOZIA_LIVE_CLI_CONTRACT === '03';
 const storedToken = () => JSON.parse(readFileSync(join(CONFIG_DIR, 'config.json'), 'utf8')).token;
+const storedExpiry = () => JSON.parse(readFileSync(join(CONFIG_DIR, 'config.json'), 'utf8')).tokenExpiresAt;
 const mode = (p) => (statSync(p).mode & 0o777).toString(8).padStart(4, '0');
 const noStack = (r) => assert.doesNotMatch(r.stdout + r.stderr, /^\s+at .+[:(]/m);
 const state = {};
@@ -103,6 +110,14 @@ test('login --password-stdin against Core: token stored 0600 in a 0700 directory
   state.token = storedToken();
   assert.match(state.token, /^\d+\|\S{40,}$/, 'Core issues a Sanctum personal access token');
   assert.ok(!(r.stdout + r.stderr).includes(state.token));
+  if (CONTRACT_03) {
+    const expires = Date.parse(storedExpiry());
+    assert.ok(expires > Date.now() + 3600_000 && expires < Date.now() + 400 * 86400_000, `a finite expiry is stored: ${storedExpiry()}`);
+    assert.match(r.stdout, /The token expires /);
+  } else {
+    assert.equal(storedExpiry(), undefined, 'Core 1.0 sets no expiry');
+    assert.match(r.stdout, /does not expire/);
+  }
   if (POSIX) {
     assert.equal(mode(CONFIG_DIR), '0700');
     assert.equal(mode(join(CONFIG_DIR, 'config.json')), '0600');
@@ -274,7 +289,7 @@ test('an invalid stored token: Core 401 UNAUTHENTICATED, "Run: mozia login", tok
   const r = await run(['apps', 'list'], { dir });
   assert.equal(r.code, 1);
   assert.match(r.stderr, /\(HTTP 401/);
-  assert.match(r.stderr, /Run: mozia login/);
+  assert.match(r.stderr, /Your login expired or was revoked\. Run: mozia login/);
   assert.ok(!r.stderr.includes('notarealtoken'));
 });
 
@@ -291,15 +306,25 @@ test('an unreachable server: one line, exit 3', async () => {
   assert.equal(r.stderr.trim(), `Cannot reach the Mozia server at http://127.0.0.1:${port}: connection refused (ECONNREFUSED).`);
 });
 
-test('logout removes the token locally; Core still accepts it (no revoke endpoint) until the next login replaces it', async () => {
+const logoutTitle = CONTRACT_03
+  ? 'logout revokes the token on Core (DELETE /api/cli/token), then removes it locally; the old token gets 401'
+  : 'logout removes the token locally; Core still accepts it (no revoke endpoint) until the next login replaces it';
+test(logoutTitle, async () => {
   const r = await run(['logout']);
   assert.equal(r.code, 0, r.stderr);
-  assert.match(r.stdout, /not revoked on the server/);
   assert.equal(storedToken(), undefined);
   assert.equal(JSON.parse(readFileSync(join(CONFIG_DIR, 'config.json'), 'utf8')).serverURL, BASE);
+  assert.ok(!(r.stdout + r.stderr).includes(state.token.split('|')[1]));
 
   const auth = { headers: { Accept: 'application/json', Authorization: `Bearer ${state.token}` } };
-  assert.equal((await fetch(`${BASE}/api/apps`, auth)).status, 200, 'Core 1.0: the logged-out token is still valid');
+  if (CONTRACT_03) {
+    assert.match(r.stdout, /revoked on the server/);
+    assert.doesNotMatch(r.stdout, /not revoked/);
+    assert.equal((await fetch(`${BASE}/api/apps`, auth)).status, 401, 'the revoked token is refused by Core');
+  } else {
+    assert.match(r.stdout, /not revoked on the server/);
+    assert.equal((await fetch(`${BASE}/api/apps`, auth)).status, 200, 'Core 1.0: the logged-out token is still valid');
+  }
 
   const after = await run(['apps', 'list']);
   assert.equal(after.code, 1);
@@ -307,8 +332,12 @@ test('logout removes the token locally; Core still accepts it (no revoke endpoin
 
   const again = await run(['login', '--email', creds.email, '--password-stdin'], { input: `${creds.password}\n` });
   assert.equal(again.code, 0, again.stderr);
-  assert.equal((await fetch(`${BASE}/api/apps`, auth)).status, 401, 'a new login deletes the earlier CLI token');
-  assert.notEqual(storedToken(), state.token);
+  const second = storedToken();
+  assert.notEqual(second, state.token);
+  if (!CONTRACT_03) {
+    assert.equal((await fetch(`${BASE}/api/apps`, auth)).status, 401, 'a new login deletes the earlier CLI token');
+  }
+  state.token = second;
 });
 
 test('config set-server to another server drops the token; login there with no terminal refuses to prompt', async () => {
