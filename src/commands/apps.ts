@@ -2,6 +2,7 @@ import { apiRequest } from '../api.js';
 import { loadConfig } from '../config.js';
 import { APP_TEMPLATES, findAppTemplate } from '../templates.js';
 import { pageQuery } from '../validate.js';
+import { issuedKeys, isSecretKey, printInitialKeys } from '../keyOutput.js';
 import type { Command } from 'commander';
 
 interface PaginatedResponse<T> {
@@ -19,7 +20,9 @@ interface AppItem {
 
 interface AppResponse {
   success: boolean;
-  data: AppItem;
+  // Core with one-time key provisioning adds initial_keys (raw values, returned only here)
+  // and a warning; Core 1.0.x sends neither.
+  data: AppItem & { initial_keys?: unknown; warning?: string };
 }
 
 interface CollectionResponse {
@@ -68,6 +71,7 @@ export function appsCommand(program: Command): void {
       `Template preset: ${APP_TEMPLATES.map((template) => template.id).join(', ')}`,
       'blank',
     )
+    .option('--with-server-key', 'Also issue a secret server key (rest_api_key); it is shown once', false)
     .action(async (opts) => {
       ensureLoggedIn();
 
@@ -80,19 +84,40 @@ export function appsCommand(program: Command): void {
         process.exit(1);
       }
 
+      const body: Record<string, unknown> = {
+        name: opts.name,
+        description: opts.description ?? null,
+      };
+      // Only when asked: Core 1.0.x ignores the field, and a default request stays as it was.
+      if (opts.withServerKey) {
+        body.with_server_key = true;
+      }
+
       const appResponse = await apiRequest<AppResponse>('/apps', {
         method: 'POST',
-        body: {
-          name: opts.name,
-          description: opts.description ?? null,
-        },
+        body,
       });
+      const appId = appResponse.data.id;
+
+      console.log(`Created app "${appResponse.data.name}" (id: ${appId})`);
+      console.log(`Slug: ${appResponse.data.slug}`);
+
+      // The keys are printed before any collection is created: their values are returned
+      // only in this response, so a failure below must not lose them.
+      const keys = issuedKeys(appResponse.data.initial_keys);
+      if (keys.length > 0) {
+        printInitialKeys(keys);
+      } else {
+        process.stderr.write(
+          `This server did not return a key; create one with: mozia keys create --app ${appId} --type client_key\n`,
+        );
+      }
 
       const createdCollections: Array<{ id: number; name: string }> = [];
 
       for (const collectionName of template.collections) {
         const collectionResponse = await apiRequest<CollectionResponse>(
-          `/apps/${appResponse.data.id}/collections`,
+          `/apps/${appId}/collections`,
           {
             method: 'POST',
             body: {
@@ -107,22 +132,24 @@ export function appsCommand(program: Command): void {
         });
       }
 
-      console.log(`Created app "${appResponse.data.name}" (id: ${appResponse.data.id})`);
-      console.log(`Slug: ${appResponse.data.slug}`);
       console.log(`Template: ${template.name}`);
+
+      if (keys.some(({ key }) => !isSecretKey(key))) {
+        console.log('SDK: use the public client key above as the SDK appKey (X-Mozia-App-Key header).');
+      }
 
       if (createdCollections.length > 0) {
         console.table(createdCollections);
         console.log(
-          `Next: mozia keys create --app ${appResponse.data.id} --type rest_api_key`
+          `Next: mozia collections permissions --app ${appId} --collection ${createdCollections[0].id} --app-user create,read`
         );
         console.log(
-          `Then: mozia records create --app ${appResponse.data.id} --collection ${createdCollections[0].id} --data '{"title":"Hello Mozia"}'`
+          `Then: mozia records create --app ${appId} --collection ${createdCollections[0].id} --data '{"title":"Hello Mozia"}'`
         );
       } else {
         console.log('Collections: none');
         console.log(
-          `Next: mozia collections create --app ${appResponse.data.id} --name posts`
+          `Next: mozia collections create --app ${appId} --name posts`
         );
       }
     });
