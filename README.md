@@ -64,6 +64,10 @@ mozia apps list
 mozia apps create --name "My Blog" --template blog
 ```
 
+   On a server with one-time key provisioning, the app comes with a public client key, printed
+   right after the app is created (see [App keys](#app-keys)). Store it then: it is never shown
+   again. Add `--with-server-key` to get a secret server key (`rest_api_key`) as well.
+
 4. List collections for the app, and see who may reach each one:
 
 ```bash
@@ -87,10 +91,12 @@ mozia collections permissions --app 1 --collection 1 --public-read
 mozia records create --app 1 --collection 1 --data '{"title":"Hello Mozia","body":"First post"}'
 ```
 
-7. Create an app key for SDK access:
+7. Create another app key when you need one — a public client key for an SDK, or a named
+   secret server key for a backend:
 
 ```bash
-mozia keys create --app 1 --type rest_api_key
+mozia keys create --app 1 --type client_key --name "iOS app"
+mozia keys create --app 1 --type rest_api_key --name "CI server"
 ```
 
 8. Query records with filtering and cursor-aware pagination:
@@ -108,9 +114,9 @@ mozia records query --app 1 --collection 1 --limit 10 --skip 0 --order=-createdA
 | `mozia config show` | Display current config (the token is shown only as `<redacted: N characters>`, with its expiry) |
 | `mozia config set-server <url>` | Set server URL (drops a stored token that belongs to another server) |
 | `mozia apps list` | List apps |
-| `mozia apps create` | Create an app, optionally with a template |
-| `mozia keys create` | Create an app key |
-| `mozia keys list` | List app keys |
+| `mozia apps create` | Create an app, optionally with a template; prints the keys the server issues with it (`--with-server-key` adds a secret server key) |
+| `mozia keys create` | Create an app key (`--type`, `--name`, `--expires-at`, `--scope`); its value is shown once |
+| `mozia keys list` | List app keys: name, type, fingerprint, status and dates — never the values |
 | `mozia collections list` | List collections for an app |
 | `mozia collections create` | Create a collection |
 | `mozia collections permissions` | Show or change which callers may reach a collection's records |
@@ -120,6 +126,54 @@ mozia records query --app 1 --collection 1 --limit 10 --skip 0 --order=-createdA
 | `mozia functions deploy` | Deploy Cloud Code functions — **not available on Mozia Core 1.0**: Cloud Code is disabled and nothing is stored |
 
 Run `mozia --help` or `mozia <command> --help` for full options.
+
+## App keys
+
+A key's value is shown once, when it is created, and never again: the server keeps only a hash.
+`keys list` shows a non-secret **fingerprint** (`mz_rest_…9c1e`, the type prefix and the last
+four characters) to tell keys apart. If you lose a value, rotate the key (in the dashboard, or
+`POST /api/apps/{app}/keys/{key}/regenerate`); this CLI has no rotate command.
+
+**`mozia apps create`** prints the keys the server issued with the app before it creates any
+template collection, so a later failure cannot lose them. Values go to **stdout**, each on a line
+of its own; everything said about them goes to **stderr**:
+
+```text
+Created app "My Blog" (id: 12)
+Slug: my-blog
+
+Public key: Default client key (client_key)
+mz_client_<value>
+Fingerprint: mz_client_…4f2a
+
+Secret key: Server key (rest_api_key)          <- only with --with-server-key
+mz_rest_<value>
+Fingerprint: mz_rest_…9c1e
+```
+
+stderr: `Server key — never put it in a browser or mobile app.` after a secret key,
+`Shown once — store it now; if you lose it, rotate the key.`, and, when stdout is not a terminal,
+a note that the values were written to stdout (so `mozia apps create … > keys.txt` captured them).
+
+- The **public client key** is the SDK `appKey` (`X-Mozia-App-Key`); it is meant to ship in apps
+  and browsers. A **server key** is secret: keep it on servers.
+- `--with-server-key` is off by default and only then sent to the server.
+- An older server (Mozia Core 1.0.x) returns no keys with a new app. mozia says so on stderr —
+  `This server did not return a key; create one with: mozia keys create --app <id> --type client_key`
+  — and exits 0.
+
+**`mozia keys create`** keeps its `Raw key: <value>` line on stdout, and adds `Name:` and
+`Fingerprint:` when the server returns them (older servers ignore `--name` and name the key after
+its type). The same notes go to stderr.
+
+**`mozia keys list`** shows `id`, `name`, `type`, `fingerprint`, `status`
+(`active`/`expired`/`revoked`), `created_at`, `expires_at` and, when the server reports it,
+`last_used_at`. A field an older server does not send is shown as `-`. Listing keys needs the
+key-management permission on the app; without it the server answers 403 and mozia says so and
+exits 1.
+
+Values never reach stderr, error messages, logs or the config file: error output is redacted, and
+neither command writes to `~/.mozia`.
 
 ## Collection permissions
 
