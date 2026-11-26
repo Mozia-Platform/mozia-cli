@@ -88,10 +88,11 @@ export function loginCommand(program: Command): void {
         'terminal, use --password-stdin and put the code on the second line of standard input\n' +
         '(line 1 is the password); with --recovery-code the second line is a recovery code. Codes\n' +
         'are never taken as command-line arguments, never printed, and only sent when the server asks.\n' +
-        '\nServers that give CLI tokens an expiry report it at login, and `mozia logout` revokes the\n' +
-        'token on the server. Mozia Core 1.0 tokens do not expire and cannot be revoked; there,\n' +
-        'logging in again replaces the previous CLI token for your account. Without a terminal, give\n' +
-        'the email with --email or MOZIA_EMAIL and the password with --password-stdin or MOZIA_PASSWORD.',
+        '\nMozia Core 1.0.0 and later give each CLI token an expiry (30 days by default), report it at\n' +
+        'login, and revoke the token on the server when you run `mozia logout`. On an older server that\n' +
+        'reports no expiry, logging in again replaces the previous CLI token for your account. Without a\n' +
+        'terminal, give the email with --email or MOZIA_EMAIL and the password with --password-stdin or\n' +
+        'MOZIA_PASSWORD.',
     )
     .action(async (opts) => {
       // Check the credential store first: never send a password to get a token that could
