@@ -59,6 +59,10 @@ program.parseAsync().catch((err: unknown) => {
       }
     }
 
+    if (err.hint) {
+      console.error(redact(err.hint));
+    }
+
     if (err.status === 401 && err.code !== 'TWO_FACTOR_REQUIRED') {
       // An expired token and a revoked one look the same to the client; neither is shown.
       console.error('Your login expired or was revoked. Run: mozia login');

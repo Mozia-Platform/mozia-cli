@@ -3,6 +3,8 @@ import { isExpired, loadConfig } from './config.js';
 /** Core answered with an error envelope `{success:false, message, code, errors?}`. Exit 1. */
 export class ApiError extends Error {
   readonly exitCode = 1;
+  /** One more line a command adds about this failure, printed after the message. */
+  hint?: string;
 
   constructor(
     message: string,

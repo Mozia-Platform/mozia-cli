@@ -42,6 +42,24 @@ it does, the only way to open a collection is a hand-written `curl`, or this CLI
   locally. If the server cannot revoke it (unreachable, or 404/405 from Mozia Core 1.0) or refuses,
   the token is still removed locally and mozia says it was not revoked on the server.
 
+- **One-time app keys** (Core key provisioning, API keys P0).
+  - `apps create` prints the keys Core issues with a new app (`initial_keys`) right after the app
+    is created and before any template collection, so a later failure cannot lose them: label,
+    type, public/secret, the value alone on a stdout line, and its fingerprint. Notes go to
+    stderr: shown once / rotate if lost, the server-key warning, and — when stdout is not a
+    terminal — that the values were written to stdout. New `--with-server-key` (off by default,
+    sent only when given) adds a secret server key. Against Core 1.0.x, which issues no keys,
+    it says how to create one and still exits 0. The `Next:` hints no longer suggest a
+    `rest_api_key`; they point at the public client key for SDKs and at opening a collection.
+    `Created app …` and `Slug:` are now printed before the keys and collections (they used to
+    come after the collections), so the app id is on screen even if a collection fails.
+  - `keys create --name <name>` (`-n`). The `Raw key:` line is unchanged; `Name:` and
+    `Fingerprint:` are added when the server returns them, with the same stderr notes.
+  - `keys list` shows `name`, `type`, `fingerprint` (`key_hint`), `status`, `created_at`,
+    `expires_at` and `last_used_at`, instead of a `masked_key` column the server never sent.
+    Fields an older server lacks show as `-`. A 403 (no key-management permission) says so and
+    exits 1.
+
 ### Fixed
 
 - Validation failures print their per-field reason. `Validation failed.` on its own told an

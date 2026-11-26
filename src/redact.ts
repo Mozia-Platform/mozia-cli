@@ -4,7 +4,8 @@
  * and anything shaped like one, so a server error that echoes a header or a request body,
  * or a stack trace, cannot print a token or a code.
  *
- * `keys create` prints the raw key it just made on purpose and does not go through here.
+ * `keys create` and `apps create` print the raw keys they just made, on stdout only, on purpose
+ * and do not go through here.
  */
 const known = new Set<string>();
 
