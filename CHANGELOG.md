@@ -5,9 +5,9 @@ All notable changes to `mozia-cli` are documented here. Pre-1.0, a breaking chan
 
 ## [0.2.0] — unreleased
 
-**Not published.** npm has `mozia-cli@0.1.0`, which does not include `collections permissions`.
-This release must reach operators *before* they run the collection permissions migration: until
-it does, the only way to open a collection is a hand-written `curl`, or this CLI built from source.
+Not yet on npm, which has `mozia-cli@0.1.0`. 0.1.0 has no `collections permissions`, so operators
+who run Mozia Core's collection permissions migration need 0.2.0 (or a hand-written `curl`) to open
+their collections.
 
 ### Added
 
@@ -39,10 +39,10 @@ it does, the only way to open a collection is a hand-written `curl`, or this CLI
   `tokenExpired`), and kept or dropped together with the token by `config set-server`. A request
   made with a token past its expiry warns first.
 - **Server-side logout.** `mozia logout` calls `DELETE /api/cli/token` before removing the token
-  locally. If the server cannot revoke it (unreachable, or 404/405 from Mozia Core 1.0) or refuses,
+  locally. If the server cannot revoke it (unreachable, or 404/405 from a server without the revoke endpoint) or refuses,
   the token is still removed locally and mozia says it was not revoked on the server.
 
-- **One-time app keys** (Core key provisioning, API keys P0).
+- **One-time app keys** (Mozia Core 1.1.0 key provisioning).
   - `apps create` prints the keys Core issues with a new app (`initial_keys`) right after the app
     is created and before any template collection, so a later failure cannot lose them: label,
     type, public/secret, the value alone on a stdout line, and its fingerprint. Notes go to
@@ -102,8 +102,8 @@ it does, the only way to open a collection is a hand-written `curl`, or this CLI
 - The token is never printed: `config show` shows only its length (it used to show the first 10
   characters), and error output is redacted.
 - `config set-server` to a different server drops the stored token instead of sending it there.
-- `logout` revokes the token on the server first, and says so when the server could not (Core 1.0
-  cannot revoke it server-side).
+- `logout` revokes the token on the server first, and says so when the server could not (a server
+  without the revoke endpoint cannot).
 - Two-factor codes and recovery codes never reach argv, output, logs or `MOZIA_DEBUG` output:
   they are read from a masked prompt or standard input only, and redaction covers them (each code
   this process handled, an echoed `"code"`/`"recovery_code"`/`"password"` JSON value, and
