@@ -340,7 +340,17 @@ test('redaction: a registered code, an echoed request body and a recovery-code s
 // ---------------------------------------------------------------------------------------
 // Token expiry
 
-test('login without expires_at (Mozia Core 1.0) stores no expiry and says the token does not expire', async () => {
+test('login and logout help say Mozia Core 1.0.0 and later expire and revoke CLI tokens', async () => {
+  for (const command of ['login', 'logout']) {
+    const r = await run([command, '--help'], { dir: freshDir() });
+    assert.equal(r.code, 0, r.stderr);
+    assert.match(r.stdout, /Mozia Core 1\.0\.0 and later/);
+    // Core 1.0.0 issues CLI tokens with an expiry (30 days by default) and revokes them on logout.
+    assert.doesNotMatch(r.stdout, /Core 1\.0 tokens do not expire|cannot be revoked|Mozia Core 1\.0, which has no revoke endpoint/);
+  }
+});
+
+test('login without expires_at (an older server) stores no expiry and says the token does not expire', async () => {
   const s = await core({ 'POST /api/cli/token': [200, { success: true, data: { token: TOKEN, user: { id: 1, name: 'Dev', email: 'dev@example.com' } } }] });
   const dir = freshDir();
   const r = await run(['login', '--server', s.url, '--email', 'dev@example.com', '--password-stdin'], { dir, input: 'pw\n' });
@@ -445,6 +455,9 @@ for (const status of [404, 405]) {
     assert.deepEqual(stored(dir), { serverURL: s.url });
     assert.match(r.stdout + r.stderr, /not revoked on the server/);
     assert.match(r.stdout + r.stderr, /cannot revoke CLI tokens/);
+    // Core 1.0.0 and later have the revoke endpoint: only an older server lacks it.
+    assert.match(r.stdout + r.stderr, /Mozia Core 1\.0\.0 and later have one/);
+    assert.doesNotMatch(r.stdout + r.stderr, /Mozia Core 1\.0 has no endpoint/);
     assert.match(r.stdout + r.stderr, /mozia login/);
     noSecrets(r.stdout + r.stderr);
   });

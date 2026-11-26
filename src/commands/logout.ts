@@ -9,9 +9,10 @@ export function logoutCommand(program: Command): void {
     .description('Revoke the stored token on the server, then remove it from this machine')
     .addHelpText(
       'after',
-      '\nThe server is asked first (DELETE /api/cli/token). If it cannot revoke the token (it is\n' +
-        'unreachable, or it is Mozia Core 1.0, which has no revoke endpoint), the token is still\n' +
-        'removed from this machine, and mozia says that it was not revoked on the server.',
+      '\nThe server is asked first (DELETE /api/cli/token); Mozia Core 1.0.0 and later revoke the token\n' +
+        'there. If the server cannot revoke it (it is unreachable, or an older server has no revoke\n' +
+        'endpoint), the token is still removed from this machine, and mozia says that it was not\n' +
+        'revoked on the server.',
     )
     .action(async () => {
       const config = loadConfig();
@@ -34,7 +35,7 @@ export function logoutCommand(program: Command): void {
           if (error.status === 401) {
             alreadyInvalid = true;
           } else if (error.status === 404 || error.status === 405) {
-            reason = 'this server cannot revoke CLI tokens (Mozia Core 1.0 has no endpoint for it)';
+            reason = 'this server cannot revoke CLI tokens (it has no revoke endpoint; Mozia Core 1.0.0 and later have one)';
           } else {
             reason = redact(`the server refused: ${error.message} (HTTP ${error.status}${error.code ? `, ${error.code}` : ''})`);
           }

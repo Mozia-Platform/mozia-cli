@@ -8,8 +8,9 @@
 //   MOZIA_CLI_BIN        the `mozia` executable to test (default: node dist/index.js), e.g.
 //                        the binary of a clean `npm install -g` of the packed tarball
 //   MOZIA_LIVE_CLI_CONTRACT=03  the Core under test implements CLI-TOKEN-CONTRACT-03 (CLI
-//                        tokens carry expires_at, DELETE /api/cli/token revokes); unset, the
-//                        suite expects Mozia Core 1.0.0 (no expiry, no revoke endpoint)
+//                        tokens carry expires_at, DELETE /api/cli/token revokes; Mozia Core
+//                        1.0.0 and later do); unset, the suite expects an older server
+//                        without that contract (no expiry, no revoke endpoint)
 //
 // Two-factor login is covered by test/live/cli-2fa.live.test.mjs (contract 03 only).
 //
