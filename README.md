@@ -15,14 +15,14 @@
 <p align="center"><strong>Your Backend. Your Database. Your Hosting.</strong></p>
 
 <p align="center">
+  <a href="https://www.npmjs.com/package/mozia-cli"><img src="https://img.shields.io/npm/v/mozia-cli?color=0157FB" alt="npm version"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-0157FB" alt="License: Apache-2.0"></a>
   <img src="https://img.shields.io/badge/node-%3E%3D20-051A47" alt="Node.js 20 or later">
 </p>
 
 > [!NOTE]
-> **Version 0.2.0 is not on npm yet.** npm has `mozia-cli@0.1.0`, which predates one-time app
-> keys and has no `keys` or `collections permissions` commands. This README describes **0.2.0**;
-> until it is published, install it from source as shown below.
+> This README describes **0.2.0**. The older 0.1.0 predates one-time app keys and has no `keys`
+> or `collections permissions` commands; check `mozia --version` if a command is missing.
 
 ## Contents
 
@@ -40,15 +40,19 @@
 
 ## Install
 
-From this repository (0.2.0):
+```bash
+npm install -g mozia-cli@0.2.0
+mozia --version   # 0.2.0
+```
+
+Or run it without installing: `npx mozia-cli@0.2.0 --help`.
+
+From source:
 
 ```bash
 npm ci && npm run build && npm pack
 npm install -g ./mozia-cli-0.2.0.tgz
-mozia --version   # 0.2.0
 ```
-
-`npm install -g mozia-cli` currently installs **0.1.0**, without the commands below that need 0.2.0.
 
 ## Quick start
 

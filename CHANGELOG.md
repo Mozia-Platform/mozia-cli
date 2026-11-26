@@ -3,11 +3,10 @@
 All notable changes to `mozia-cli` are documented here. Pre-1.0, a breaking change bumps the
 **minor** version.
 
-## [0.2.0] — unreleased
+## [0.2.0]
 
-Not yet on npm, which has `mozia-cli@0.1.0`. 0.1.0 has no `collections permissions`, so operators
-who run Mozia Core's collection permissions migration need 0.2.0 (or a hand-written `curl`) to open
-their collections.
+0.1.0 has no `collections permissions`, so operators who run Mozia Core's collection permissions
+migration need 0.2.0 (or a hand-written `curl`) to open their collections.
 
 ### Added
 
