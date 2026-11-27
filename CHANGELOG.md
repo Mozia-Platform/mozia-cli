@@ -3,7 +3,7 @@
 All notable changes to `mozia-cli` are documented here. Pre-1.0, a breaking change bumps the
 **minor** version.
 
-## [0.2.0]
+## [0.2.0] — 2026-11-27
 
 0.1.0 has no `collections permissions`, so operators who run Mozia Core's collection permissions
 migration need 0.2.0 (or a hand-written `curl`) to open their collections.
