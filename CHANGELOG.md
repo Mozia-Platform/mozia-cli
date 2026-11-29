@@ -3,6 +3,17 @@
 All notable changes to `mozia-cli` are documented here. Pre-1.0, a breaking change bumps the
 **minor** version.
 
+## [Unreleased] — optional 0.2.1
+
+Not published. No change is required for Mozia Core 1.1.2: the CLI prints server JSON as it
+arrives, sends no `on_delete` and no `include`, and already reports 409 and 422 with their code and
+field errors. This optional addition is source-level, pending runtime qualification.
+
+### Added
+
+- `records create` explains a Core 1.1.2 write receipt (`readable: false`, no `data`) on stderr.
+  stdout is still the server's JSON.
+
 ## [0.2.0] — 2026-11-27
 
 0.1.0 has no `collections permissions`, so operators who run Mozia Core's collection permissions

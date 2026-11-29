@@ -11,7 +11,8 @@ interface PaginatedRecordsResponse {
 
 interface RecordResponse {
   success: boolean;
-  data: { id: number; data: Record<string, unknown> };
+  /** Core 1.1.2 answers a caller that may write but not read the record with a receipt: no `data`, `readable: false`. */
+  data: { id: number; data?: Record<string, unknown>; readable?: false };
 }
 
 export function recordsCommand(program: Command): void {
@@ -54,6 +55,10 @@ export function recordsCommand(program: Command): void {
 
       if (res.success && res.data) {
         console.log(JSON.stringify(res.data, null, 2));
+        if (res.data.readable === false) {
+          // On stderr, so stdout stays the server's JSON for scripts.
+          console.error('Created. This account may not read the record, so the server returned only its id and timestamps.');
+        }
       }
     });
 

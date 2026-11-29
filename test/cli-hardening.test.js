@@ -442,6 +442,30 @@ test('records create sends {data} and refuses --data that is not a JSON object',
   assert.deepEqual(s.requests[0].body, { data: { a: 1 } });
 });
 
+// Core 1.1.2 (A3): a caller that may write but not read gets a receipt with no data. The CLI
+// prints it as sent and explains it on stderr, so stdout stays parseable.
+test('records create prints a write receipt as sent and explains it on stderr', async () => {
+  const receipt = { id: 9, app_id: 2, collection_id: 5, readable: false, created_at: 't', updated_at: 't' };
+  const s = await core({ 'POST /api/apps/2/collections/5/records': [201, { success: true, data: receipt }] });
+  const dir = freshDir();
+  seed(dir, { serverURL: s.url, token: TOKEN });
+  const r = await run(['records', 'create', '-a', '2', '-c', '5', '-d', '{"a":1}'], { dir });
+  s.close();
+  assert.equal(r.code, 0, r.stderr);
+  assert.deepEqual(JSON.parse(r.stdout), receipt);
+  assert.match(r.stderr, /may not read the record/);
+});
+
+test('records create says nothing extra for a readable record', async () => {
+  const s = await core({ 'POST /api/apps/2/collections/5/records': [201, { success: true, data: { id: 9, data: { a: 1 } } }] });
+  const dir = freshDir();
+  seed(dir, { serverURL: s.url, token: TOKEN });
+  const r = await run(['records', 'create', '-a', '2', '-c', '5', '-d', '{"a":1}'], { dir });
+  s.close();
+  assert.equal(r.code, 0, r.stderr);
+  assert.doesNotMatch(r.stderr, /may not read/);
+});
+
 test('keys list and create hit the documented routes and bodies', async () => {
   const s = await core({
     'GET /api/apps/4/keys': [200, { success: true, data: [{ id: 1, key_type: 'client_key', masked_key: 'mz_client_***' }], meta: { total: 1, limit: 20, skip: 0 } }],
