@@ -236,6 +236,13 @@ numbers; anything else is refused locally.
 | Mozia Core | **1.1.0** for one-time app keys and key fingerprints. Against 1.0.x, `apps create` returns no keys (mozia says so and suggests `mozia keys create`) and `keys list` shows `-` for fields that server does not send |
 | Not provided by Mozia Core | Push delivery and Cloud Code: `push send` and `functions deploy` exit 1 with the server's reason |
 
+> **Protected-write receipts.** When you create or update a record your account may write but not read
+> back, Mozia Core returns a *write receipt* — the record's `id` and timestamps with `readable: false`
+> and no `data`. `mozia records create`/`update` 0.2.0 prints this receipt JSON as-is without an
+> explanatory note, and its types assume `data` is always present. This is cosmetic: no data is lost
+> and the command does not fail. Read `readable: false` as "created, but this account cannot read it
+> back." A later CLI release adds a friendly message.
+
 ## Development
 
 ```bash
