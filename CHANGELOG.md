@@ -6,7 +6,7 @@ All notable changes to `mozia-cli` are documented here. Pre-1.0, a breaking chan
 ## [Unreleased] — optional 0.2.1
 
 _2026-11-30, Mozia Core 1.2.0 compatibility review._ `mozia-cli` 0.2.0 stays compatible with
-Mozia Core 1.2.0 with no version bump. Minimum compatible Mozia Core: **1.2.0** for the record
+Mozia Core 1.2.0 with no version bump. Minimum compatible Mozia Core: **1.1.2** (qualified against 1.2.0) for the record
 write receipt. No change is required for it: the CLI prints server JSON as it arrives, sends no
 `on_delete` and no `include`, and already reports 409 and 422 with their code and field errors.
 This optional addition is source-level, pending runtime qualification.
