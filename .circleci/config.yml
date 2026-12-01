@@ -264,9 +264,10 @@ jobs:
             set -euo pipefail
             test "$(node dist/index.js --version)" = "$(node -p 'require("./package.json").version')"
             node dist/index.js --help > /dev/null
-            for cmd in push functions; do
-              node dist/index.js "$cmd" --help | grep -q "not available on Mozia Core 1.0" || { echo "$cmd --help lacks the Core 1.0 warning"; exit 1; }
-            done
+            # functions remains a Core 1.0 stub; push is now implemented for the upcoming Core 1.3.0.
+            node dist/index.js functions --help | grep -q "not available on Mozia Core 1.0" || { echo "functions --help lacks the Core 1.0 warning"; exit 1; }
+            node dist/index.js push --help | grep -q "Requires Mozia Core 1.3.0 push" || { echo "push --help lacks the Core 1.3.0 note"; exit 1; }
+            if node dist/index.js push --help | grep -q "not available on Mozia Core 1.0"; then echo "push --help wrongly claims Core 1.0 unavailability"; exit 1; fi
             help=$(node dist/index.js collections permissions --help)
             for flag in --app --collection --app-user --public-read --revoke-app-user --revoke-public --yes; do
               printf '%s\n' "$help" | grep -q -- "$flag" || { echo "collections permissions is missing $flag"; exit 1; }
@@ -432,11 +433,11 @@ jobs:
             set -euo pipefail
             . /c/mozia-ci/env.sh
             test "$(node dist/index.js --version)" = "$(node -p 'require("./package.json").version')"
-            for cmd in push functions; do
-              help=$(node dist/index.js "$cmd" --help)
-              case "$help" in *"not available on Mozia Core 1.0"*) ;; *) echo "$cmd --help lacks the Core 1.0 warning"; exit 1 ;; esac
-            done
-            echo "ok: entry point and Core 1.0 warnings"
+            fhelp=$(node dist/index.js functions --help)
+            case "$fhelp" in *"not available on Mozia Core 1.0"*) ;; *) echo "functions --help lacks the Core 1.0 warning"; exit 1 ;; esac
+            phelp=$(node dist/index.js push --help)
+            case "$phelp" in *"Requires Mozia Core 1.3.0 push"*) ;; *) echo "push --help lacks the Core 1.3.0 note"; exit 1 ;; esac
+            echo "ok: entry point, functions Core 1.0 warning, push Core 1.3.0 note"
       - run:
           name: npm pack, global install of the tarball, mozia.cmd stores, reads and removes a token
           command: |
