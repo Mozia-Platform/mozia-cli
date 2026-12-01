@@ -234,6 +234,7 @@ numbers; anything else is refused locally.
 |---|---|
 | Node.js | 20 or later. CI runs Node 20, 22 and 24 on Linux, and Node 22 on Windows |
 | Mozia Core | **1.1.0** for one-time app keys and key fingerprints. Against 1.0.x, `apps create` returns no keys (mozia says so and suggests `mozia keys create`) and `keys list` shows `-` for fields that server does not send |
+| Minimum compatible Core | **1.1.2** (qualified against 1.2.0). mozia-cli 0.2.0 needs no change for Core 1.2.0: it prints the server's JSON as it arrives, including a write receipt (`readable: false`, no `data`) |
 | Not provided by Mozia Core | Push delivery and Cloud Code: `push send` and `functions deploy` exit 1 with the server's reason |
 
 > **Protected-write receipts.** When you create or update a record your account may write but not read
