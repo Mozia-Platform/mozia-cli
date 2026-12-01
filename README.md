@@ -113,7 +113,9 @@ mozia records query  --app 12 --collection 1 --limit 10 --order=-createdAt
 | `mozia collections permissions` | Show or change a collection's access (see below) |
 | `mozia records create` | Create a record from JSON (`--data`) |
 | `mozia records query` | Query records (`--where`, `--order`, `--limit`, `--skip`, `--cursor`, `--include-total`) |
-| `mozia push send` | Kept for servers that provide push. Mozia Core answers `501 PUSH_UNAVAILABLE` |
+| `mozia push providers` | Configure push providers (FCM, APNs) and send notifications (see below). **Requires Mozia Core 1.3.0** |
+| `mozia push send` | Send or schedule a push notification with explicit targeting (see below). **Requires Mozia Core 1.3.0** |
+| `mozia push notifications` | Inspect, cancel and retry notifications (see below). **Requires Mozia Core 1.3.0** |
 | `mozia functions deploy` | Kept for servers that provide Cloud Code. Mozia Core answers `503 CLOUD_CODE_DISABLED` |
 
 Templates for `apps create`: `blank` (default), `blog`, `chat`, `ecommerce`, `social`. Run
@@ -162,6 +164,77 @@ The model and the upgrade runbook are in the Core repository:
 [collection permissions](https://github.com/Mozia-Platform/mozia-core/blob/main/docs/COLLECTION_APP_USER_PERMISSIONS.md)
 and
 [opening collections after the migration](https://github.com/Mozia-Platform/mozia-core/blob/main/docs/operations/COLLECTION_PERMISSIONS_MIGRATION.md).
+
+## Push (requires Mozia Core 1.3.0)
+
+Push management is an **administrative** feature: it uses the same dashboard login every other
+command uses, and Core authorises it by the app's `update` permission (providers) and `push.send`
+permission (sending). These commands need **Mozia Core 1.3.0**; an app with no enabled, configured
+provider answers `501 PUSH_UNAVAILABLE` and the command exits 1. _Not yet in the published 0.2.0._
+
+### Provider configuration
+
+Credentials are **never** taken as a command-line argument — they would leak through the process
+table and shell history. A provider's secret comes from a file or from standard input only, and the
+server never returns it; responses and `providers list` / `inspect` show non-secret metadata only.
+
+| Command | What it does |
+|---|---|
+| `mozia push providers list --app <id>` | List configured providers (id, provider, environment, enabled, configured, version) |
+| `mozia push providers inspect --app <id> --id <config>` | Show one configuration's non-secret metadata |
+| `mozia push providers configure fcm --app <id> [--project-id <id>] [--environment <env>] [--enabled <bool>] (--credentials-file <path> \| --credentials-stdin)` | Configure FCM. Credentials are a Google service-account JSON (with `client_email` and `private_key`); `project_id` is read from the JSON unless `--project-id` is given |
+| `mozia push providers configure apns --app <id> --team-id <id> --key-id <id> --bundle-id <id> [--environment <env>] [--enabled <bool>] (--key-file <path> \| --key-stdin)` | Configure APNs. The `.p8` signing key comes from `--key-file` or STDIN |
+| `mozia push providers rotate fcm\|apns ...` | Re-send new credentials (same inputs as `configure`); the server versions each write |
+| `mozia push providers validate --app <id> --id <config>` | Validate a configuration against the provider (exit 1 if invalid) |
+| `mozia push providers enable\|disable --app <id> --id <config>` | Turn a configuration on or off |
+| `mozia push providers remove --app <id> --id <config>` | Delete a configuration |
+
+```bash
+# FCM, credentials from a service-account file:
+mozia push providers configure fcm --app 12 --credentials-file ./service-account.json
+
+# APNs, the .p8 piped in so it never touches the process table:
+cat AuthKey_ABC123.p8 | mozia push providers configure apns \
+  --app 12 --team-id TEAM123 --key-id ABC123 --bundle-id com.example.app --key-stdin
+```
+
+### Send and schedule
+
+Targeting is **explicit**: choose exactly one of `--installations`, `--app-users`, `--channels`,
+or `--broadcast`. A missing, empty, combined or conflicting target is refused **locally**, before
+any request — the CLI never implicitly sends to everyone.
+
+| Flag | Effect |
+|---|---|
+| `--app <id>` `--title <t>` `--body <b>` | Required |
+| `--data <json>` | A custom JSON object payload |
+| `--installations <ids>` | Comma-separated installation IDs |
+| `--app-users <ids>` (`--users` legacy) | Comma-separated app-user IDs |
+| `--channels <names>` | Comma-separated channel names |
+| `--broadcast` | Every registered installation; must be explicit |
+| `--idempotency-key <key>` | A repeat with the same key is not re-sent (`409 PUSH_IDEMPOTENCY_CONFLICT`) |
+| `--schedule-at <iso8601>` | Schedule for a **timezone-aware** instant (e.g. `2026-12-25T09:00:00+02:00` or a trailing `Z`). A time with no zone is ambiguous and is refused; the value is sent as an absolute UTC instant |
+
+```bash
+mozia push send --app 12 --title "Sale" --body "50% off" --channels news,promos
+mozia push send --app 12 --title "Launch" --body "Live now" --broadcast \
+  --schedule-at 2026-12-25T09:00:00+02:00 --idempotency-key launch-2026
+```
+
+A send is **accepted**, not confirmed as delivered: `provider_accepted` means the provider took the
+message, not that a device received it. Use the notification commands to track outcomes.
+
+### Notifications
+
+| Command | What it does |
+|---|---|
+| `mozia push notifications list --app <id> [--limit --skip]` | Notification history |
+| `mozia push notifications get --app <id> --id <id>` | One notification, including its delivery status counts |
+| `mozia push notifications cancel --app <id> --id <id>` | Cancel a scheduled or in-flight notification (an already-sent one may not be cancellable) |
+| `mozia push notifications retry --app <id> --id <id>` | Retry the eligible failed outcomes |
+
+Delivery statuses: `scheduled`, `queued`, `processing`, `provider_accepted`, `retry_pending`,
+`outcome_unknown`, `failed`, `cancelled`.
 
 ## Signing in
 
@@ -216,7 +289,7 @@ mozia says it was **not** revoked on the server.
 ## Errors and exit codes
 
 Errors are one line: the server's message, the HTTP status and Core's error code, for example
-`Push delivery is not available in Mozia Core 1.0. No notification was queued. (HTTP 501, PUSH_UNAVAILABLE)`.
+`Push is unavailable for this app. (HTTP 501, PUSH_UNAVAILABLE)`.
 
 | Code | Meaning |
 |---|---|
@@ -234,7 +307,8 @@ numbers; anything else is refused locally.
 |---|---|
 | Node.js | 20 or later. CI runs Node 20, 22 and 24 on Linux, and Node 22 on Windows |
 | Mozia Core | **1.1.0** for one-time app keys and key fingerprints. Against 1.0.x, `apps create` returns no keys (mozia says so and suggests `mozia keys create`) and `keys list` shows `-` for fields that server does not send |
-| Not provided by Mozia Core | Push delivery and Cloud Code: `push send` and `functions deploy` exit 1 with the server's reason |
+| Push management | **Mozia Core 1.3.0** for `push providers`, `push send` and `push notifications`. On an app with no enabled, configured provider Core answers `501 PUSH_UNAVAILABLE` and the command exits 1 |
+| Not provided by Mozia Core | Cloud Code: `functions deploy` exits 1 with the server's reason (`503 CLOUD_CODE_DISABLED`) |
 
 ## Development
 
