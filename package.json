@@ -1,6 +1,6 @@
 {
   "name": "mozia-cli",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Mozia Platform CLI for developer workflows",
   "author": "Mokhlas Hussein <contact@imokhles.com>",
   "license": "Apache-2.0",

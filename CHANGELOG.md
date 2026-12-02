@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.3.0
+
+- Push management: `mozia push providers configure fcm|apns` / `rotate` (credentials via file or STDIN), `validate`, `send --schedule-at`, and `push notifications` history/retry/cancel. Qualified against Core 1.3.0.
+
+
 All notable changes to `mozia-cli` are documented here. Pre-1.0, a breaking change bumps the
 **minor** version.
 
