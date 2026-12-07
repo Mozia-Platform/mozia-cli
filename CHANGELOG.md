@@ -4,6 +4,11 @@
 
 - Push management: `mozia push providers configure fcm|apns` / `rotate` (credentials via file or STDIN), `validate`, `send --schedule-at`, and `push notifications` history/retry/cancel. Qualified against Core 1.3.0.
 
+> **Push notifications ship as BETA / experimental.** Real-device APNs/FCM delivery has not been
+> independently verified. `provider_accepted` is provider acceptance, not confirmed device delivery;
+> duplicate delivery is possible and there is no exactly-once guarantee. Push is not production-stable
+> in this release.
+
 
 All notable changes to `mozia-cli` are documented here. Pre-1.0, a breaking change bumps the
 **minor** version.
