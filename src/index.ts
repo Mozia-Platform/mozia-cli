@@ -71,7 +71,10 @@ program.parseAsync().catch((err: unknown) => {
     if (retry) {
       console.error(retry);
     }
-    if (err.code === 'PUSH_UNAVAILABLE' || err.code === 'CLOUD_CODE_DISABLED') {
+    if (err.code === 'PUSH_UNAVAILABLE') {
+      console.error('Push is not available for this app: no enabled, configured provider for the target (or this server does not provide Push). Nothing was sent.');
+    }
+    if (err.code === 'CLOUD_CODE_DISABLED') {
       console.error('This feature is not available on this Mozia server (Mozia Core 1.0 does not provide it). Nothing was changed.');
     }
     process.exit(err.exitCode);

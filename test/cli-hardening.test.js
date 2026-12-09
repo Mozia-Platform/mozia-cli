@@ -493,25 +493,45 @@ test('apps list and collections list send validated limit and skip', async () =>
 // ---------------------------------------------------------------------------------------
 // Push and Cloud Functions on Core 1.0
 
-test('push --help and functions --help say they are unavailable on Mozia Core 1.0', async () => {
+test('functions --help still says unavailable on Core 1.0; push is now a real command group', async () => {
   const dir = freshDir();
-  for (const argv of [['push', '--help'], ['push', 'send', '--help'], ['functions', '--help'], ['functions', 'deploy', '--help'], ['--help']]) {
+  // Cloud Functions remain a Core 1.0 stub.
+  for (const argv of [['functions', '--help'], ['functions', 'deploy', '--help'], ['--help']]) {
     const r = await run(argv, { dir });
     assert.equal(r.code, 0);
     assert.match(r.stdout, /not available on Mozia Core 1\.0/, argv.join(' '));
   }
+  // Push is implemented for the upcoming Core 1.3.0: its help describes provider/send/track and
+  // notes the 1.3.0 requirement, not "unavailable on Mozia Core 1.0".
+  for (const argv of [['push', '--help'], ['push', 'send', '--help']]) {
+    const r = await run(argv, { dir });
+    assert.equal(r.code, 0);
+    assert.match(r.stdout, /Requires Mozia Core 1\.3\.0 push/, argv.join(' '));
+    assert.doesNotMatch(r.stdout, /not available on Mozia Core 1\.0/, argv.join(' '));
+  }
 });
 
 test('push send surfaces Core\'s 501 PUSH_UNAVAILABLE clearly, exit 1', async () => {
-  const s = await core({ 'POST /api/apps/1/push/send': [501, { success: false, message: 'Push delivery is not available in Mozia Core 1.0. No notification was queued.', code: 'PUSH_UNAVAILABLE' }] });
+  const s = await core({ 'POST /api/apps/1/push/send': [501, { success: false, message: 'Push delivery is not available for this app. No notification was queued.', code: 'PUSH_UNAVAILABLE' }] });
   const dir = freshDir();
   seed(dir, { serverURL: s.url, token: TOKEN });
-  const r = await run(['push', 'send', '-a', '1', '-t', 'T', '-b', 'B', '-u', '4,5', '-C', 'news'], { dir });
+  // Exactly one targeting mode (the command now refuses combined targets locally); a single valid
+  // target reaches Core, which answers 501.
+  const r = await run(['push', 'send', '-a', '1', '-t', 'T', '-b', 'B', '--users', '4,5'], { dir });
   s.close();
   assert.equal(r.code, 1);
   assert.match(r.stderr, /\(HTTP 501, PUSH_UNAVAILABLE\)/);
-  assert.match(r.stderr, /not available on this Mozia server/);
-  assert.deepEqual(s.requests[0].body, { title: 'T', body: 'B', user_ids: [4, 5], channels: ['news'] });
+  assert.match(r.stderr, /Push is not available for this app/);
+  assert.deepEqual(s.requests[0].body, { title: 'T', body: 'B', user_ids: [4, 5] });
+  noStack(r);
+});
+
+test('push send refuses combined targeting locally and sends no request (exit 1)', async () => {
+  const dir = freshDir();
+  seed(dir, { serverURL: 'https://unused.example', token: TOKEN });
+  const r = await run(['push', 'send', '-a', '1', '-t', 'T', '-b', 'B', '--users', '4,5', '--channels', 'news'], { dir });
+  assert.equal(r.code, 1);
+  assert.match(r.stderr, /exactly one targeting mode/);
   noStack(r);
 });
 

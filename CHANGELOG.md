@@ -1,7 +1,49 @@
 # Changelog
 
+## 0.3.0
+
+- Push management: `mozia push providers configure fcm|apns` / `rotate` (credentials via file or STDIN), `validate`, `send --schedule-at`, and `push notifications` history/retry/cancel. Qualified against Core 1.3.0.
+
+> **Push notifications ship as BETA / experimental.** Real-device APNs/FCM delivery has not been
+> independently verified. `provider_accepted` is provider acceptance, not confirmed device delivery;
+> duplicate delivery is possible and there is no exactly-once guarantee. Push is not production-stable
+> in this release.
+
+
 All notable changes to `mozia-cli` are documented here. Pre-1.0, a breaking change bumps the
 **minor** version.
+
+## [Unreleased]
+
+_Requires Mozia Core 1.3.0. Not in the published 0.2.0._ Push management: the CLI is a privileged,
+server-side admin tool, so it reuses the existing dashboard login, and Core authorises these
+endpoints by the app's `update` permission (providers) and `push.send` permission (sending). An app
+with no enabled, configured provider answers `501 PUSH_UNAVAILABLE` and the command exits 1.
+
+### Added
+
+- **`mozia push providers`** — manage per-app push providers: `list` and `inspect` (non-secret
+  metadata only), `configure fcm` / `configure apns`, `rotate fcm` / `rotate apns`, `validate`,
+  `enable`, `disable`, `remove`. Credentials are **never** accepted as a command-line argument: a
+  provider secret (an FCM service-account JSON, or an APNs `.p8` key) is read only from
+  `--credentials-file` / `--key-file` or from standard input (`--credentials-stdin` / `--key-stdin`),
+  so it cannot leak through the process table or shell history. The server never returns credentials,
+  and any secret the CLI handles is registered for redaction so a server error cannot echo it.
+- **`mozia push send`** — send now or schedule a notification. Targeting is **explicit**: exactly one
+  of `--installations`, `--app-users` (`--users` legacy), `--channels` or `--broadcast`; a missing,
+  empty, combined or conflicting target is refused locally, before any request, so the CLI never
+  implicitly broadcasts. Supports a `--data` JSON payload, `--idempotency-key`
+  (`409 PUSH_IDEMPOTENCY_CONFLICT` is explained), and `--schedule-at` for a timezone-aware ISO-8601
+  instant that is converted to an absolute UTC instant — a zoneless time is refused as ambiguous.
+- **`mozia push notifications`** — `list` (history), `get` (detail with delivery status counts),
+  `cancel`, and `retry` (eligible failed outcomes). A send is reported as accepted, not delivered:
+  `provider_accepted` is provider acceptance, not confirmed device delivery.
+
+### Changed
+
+- The old single-purpose `push send` (which only ever hit `501 PUSH_UNAVAILABLE` on Core 1.0) is
+  replaced by the explicit-targeting command above. The `PUSH_UNAVAILABLE` message is now per-app
+  rather than Core-1.0-specific.
 
 ## [0.2.0] — 2026-11-27
 
