@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.4.0
+
+For the upcoming **Mozia Core 1.4.0** (unreleased). Additive — existing `push`, `auth` and record
+commands are unchanged.
+
+- **`mozia webhook`** — manage webhook subscriptions over the existing privileged dashboard login
+  (no new HTTP client), requiring the `webhooks.read` / `webhooks.manage` capabilities server-side:
+  `list`, `inspect`, `create`, `update`, `enable`, `disable`, `rotate-secret`, `remove`, `test`, and
+  `webhook deliveries` (`list`, `inspect`, `retry`). Flags: `--app`, `--id`, `--delivery`,
+  `--event`, `--name`, `--url`, `--collection`, `--enabled`, `--yes`, `--limit`, `--skip`.
+  - The 64-hex signing secret is printed **exactly once** — at `create` and `rotate-secret` — and is
+    never shown by `list` / `inspect` (which carry only the non-sensitive `secret_version`).
+  - Supported events are `record.created` / `record.updated` / `record.deleted` (the only emitted
+    types in 1.4.0); `deliveries retry` only accepts a terminal, non-delivered delivery.
+
+> **Webhooks qualify against Core 1.4.0 in CI at publish.** Delivery is at-least-once with no
+> ordering or exactly-once guarantee.
+
 ## 0.3.0
 
 - Push management: `mozia push providers configure fcm|apns` / `rotate` (credentials via file or STDIN), `validate`, `send --schedule-at`, and `push notifications` history/retry/cancel. Qualified against Core 1.3.0.
