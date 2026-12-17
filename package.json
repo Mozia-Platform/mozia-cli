@@ -50,5 +50,9 @@
     "@types/inquirer": "^9.0.7",
     "tsup": "^8.3.5",
     "typescript": "^5.7.2"
+  },
+  "overrides": {
+    "picomatch": "^4.0.4",
+    "esbuild": "^0.28.1"
   }
 }
