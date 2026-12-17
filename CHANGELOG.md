@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.5.0
+
+For the upcoming **Mozia Core 1.5.0** (unreleased). Additive — existing `push`, `webhook`, `auth` and
+record commands are unchanged.
+
+- **`mozia lifecycle-hook`** — manage lifecycle hooks over the existing privileged dashboard login
+  (no new HTTP client), requiring the `lifecycle_hooks.read` / `lifecycle_hooks.manage` capabilities
+  server-side: `list`, `create`, `show`, `update`, `delete`, `activate`, `deactivate`,
+  `rotate-secret`, `executions`, and `test`.
+  - The signing secret is printed **exactly once** — at `create` and `rotate-secret` — and is never
+    shown by `list` / `show`.
+  - A hook carries an `event` (one of the eight lifecycle events), an optional `--collection` scope
+    (omitted = all collections in the app), `--priority`, `--timeout`, `--transform-allowed`
+    (before-only), and active state. `executions` lists paginated execution history; `test` sends a
+    synthetic signed request and records an execution without writing a record.
+
+> **Lifecycle Hooks qualify against Core 1.5.0 in CI at publish and ship as BETA.** An active
+> before-hook is fail-closed (an unavailable or rejecting hook fails the write); after-delivery is
+> at-least-once with no ordering or exactly-once guarantee.
+
 ## 0.4.0
 
 For the upcoming **Mozia Core 1.4.0** (unreleased). Additive — existing `push`, `auth` and record
