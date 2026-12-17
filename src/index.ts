@@ -11,6 +11,7 @@ import { pushCommand } from './commands/push.js';
 import { functionsCommand } from './commands/functions.js';
 import { keysCommand } from './commands/keys.js';
 import { webhooksCommand } from './commands/webhooks.js';
+import { lifecycleHooksCommand } from './commands/lifecycle-hooks.js';
 import { ApiError, NetworkError, describeRetryAfter } from './api.js';
 import { CredentialStorageError } from './config.js';
 import { redact } from './redact.js';
@@ -41,6 +42,7 @@ recordsCommand(program);
 keysCommand(program);
 pushCommand(program);
 webhooksCommand(program);
+lifecycleHooksCommand(program);
 functionsCommand(program);
 
 // Exit codes: 0 done; 1 refused (by Core, or locally for invalid input); 3 the server could
