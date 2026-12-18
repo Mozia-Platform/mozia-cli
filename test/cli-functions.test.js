@@ -520,3 +520,13 @@ test.after(() => {
     rmSync(SCRATCH, { recursive: true, force: true });
   }
 });
+
+test('create maps --app-user-ids to app_user_access (M3)', async () => {
+  const s = await core({ 'POST /api/apps/2/functions': [201, { success: true, data: fnMeta({}) }] });
+  const dir = freshDir();
+  seed(dir, { serverURL: s.url, token: TOKEN });
+  const r = await run(['function', 'create', 'notify', '-a', '2', '--invoke-auth', 'app_user', '--app-user-ids', '5,9'], { dir });
+  s.close();
+  assert.equal(r.code, 0, r.stderr);
+  assert.deepEqual(s.requests[0].body, { name: 'notify', invoke_auth: ['app_user'], app_user_access: { app_user_ids: [5, 9] } });
+});

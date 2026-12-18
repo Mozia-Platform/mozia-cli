@@ -209,6 +209,20 @@ function parseEnvPairs(raw: string[] | undefined): Record<string, string> | unde
   return env;
 }
 
+/**
+ * Parse `--app-user-ids` into the per-function app-user access policy (M3). An empty value clears the
+ * allow-list (any app user of the app may invoke, when `app_user` is in the invoke_auth set).
+ */
+function parseAppUserAccess(raw: string): { app_user_ids: number[] } | null {
+  const parts = raw.split(',').map((p) => p.trim()).filter((p) => p.length > 0);
+  if (parts.length === 0) return null;
+  const ids = parts.map((p) => {
+    if (!/^[1-9][0-9]*$/.test(p)) fail(`--app-user-ids: "${p}" is not a positive integer id.`);
+    return Number(p);
+  });
+  return { app_user_ids: ids };
+}
+
 /** The config body shared by create and update. `required` makes name mandatory (create). */
 function buildConfigBody(opts: Record<string, unknown>): Record<string, unknown> {
   const body: Record<string, unknown> = {};
@@ -217,6 +231,7 @@ function buildConfigBody(opts: Record<string, unknown>): Record<string, unknown>
   if (opts.memoryMb !== undefined) body.memory_mb = parseCountOpt('--memory-mb', opts.memoryMb, 1);
   if (opts.maxConcurrency !== undefined) body.max_concurrency = parseCountOpt('--max-concurrency', opts.maxConcurrency, 1);
   if (opts.invokeAuth !== undefined) body.invoke_auth = parseInvokeAuth(String(opts.invokeAuth));
+  if (opts.appUserIds !== undefined) body.app_user_access = parseAppUserAccess(String(opts.appUserIds));
   if (opts.allowNet === true) body.allow_net = true;
   if (opts.allowEnv !== undefined) body.allow_env = parseNameList('--allow-env', String(opts.allowEnv));
   const env = parseEnvPairs(opts.env as string[] | undefined);
@@ -343,7 +358,8 @@ function registerManagement(fn: Command): void {
     .option('--memory-mb <mb>', 'Memory limit in megabytes')
     .option('--max-concurrency <n>', 'Maximum concurrent invocations')
     .option('--invoke-auth <list>', `Who may invoke, comma-separated (${INVOKE_AUTH.join(', ')})`)
-    .option('--allow-net', 'Allow the function scoped network egress to the Core API host')
+    .option('--app-user-ids <list>', 'Restrict app_user invocation to these app-user ids (comma-separated; empty = any app user of the app)')
+    .option('--allow-net', 'Allow the function scoped Core record access via the in-process broker (no raw internet egress in 1.6.0)')
     .option('--allow-env <list>', 'Declared environment variable names, comma-separated')
     .option('--env <pair...>', 'Non-secret env entries as KEY=VALUE (repeatable)')
     .action(async (name, opts) => {
@@ -374,7 +390,8 @@ function registerManagement(fn: Command): void {
     .option('--memory-mb <mb>', 'Memory limit in megabytes')
     .option('--max-concurrency <n>', 'Maximum concurrent invocations')
     .option('--invoke-auth <list>', `Who may invoke, comma-separated (${INVOKE_AUTH.join(', ')})`)
-    .option('--allow-net', 'Allow the function scoped network egress to the Core API host')
+    .option('--app-user-ids <list>', 'Restrict app_user invocation to these app-user ids (comma-separated; empty = any app user of the app)')
+    .option('--allow-net', 'Allow the function scoped Core record access via the in-process broker (no raw internet egress in 1.6.0)')
     .option('--allow-env <list>', 'Declared environment variable names, comma-separated (replaces)')
     .option('--env <pair...>', 'Non-secret env entries as KEY=VALUE (repeatable; replaces the map)')
     .action(async (name, opts) => {

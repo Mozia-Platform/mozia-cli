@@ -262,7 +262,8 @@ function registerHooks(hook: Command): void {
     .command('create')
     .description('Create a lifecycle hook (its signing secret is shown once)')
     .requiredOption('-a, --app <id>', 'App ID')
-    .requiredOption('-u, --url <url>', 'Delivery URL (https:// only)')
+    .option('-u, --url <url>', 'Delivery URL (https:// only) — for a URL target')
+    .option('--target-function <id>', 'Invoke this function instead of a URL (Core 1.6.0; after-events only)')
     .requiredOption('-e, --event <type>', `Event to fire on (${SUPPORTED_EVENTS.join(', ')})`)
     .option('-c, --collection <id>', 'Scope the hook to one collection in this app (default: all collections)')
     .option('-p, --priority <n>', 'Ordering within the event (lower runs first; default 0)')
@@ -272,10 +273,18 @@ function registerHooks(hook: Command): void {
     .action(async (opts) => {
       ensureLoggedIn();
       const appId = parseId('--app', opts.app);
-      const url = parseHookUrl(opts.url);
       const event = parseEvent(opts.event);
 
-      const body: Record<string, unknown> = { url, event };
+      const body: Record<string, unknown> = { event };
+      if (opts.targetFunction !== undefined) {
+        // A function target (Core 1.6.0 M4): no URL; invoke the function (after-events only).
+        if (opts.url !== undefined) fail('Pass either --url or --target-function, not both.');
+        body.target_kind = 'function';
+        body.target_function_id = parseId('--target-function', opts.targetFunction);
+      } else {
+        if (opts.url === undefined) fail('Provide --url (a https:// delivery URL) or --target-function.');
+        body.url = parseHookUrl(opts.url);
+      }
       if (opts.collection !== undefined) body.collection_id = parseId('--collection', opts.collection);
       if (opts.priority !== undefined) body.priority = parseCount('--priority', opts.priority, 0);
       if (opts.timeout !== undefined) body.timeout_ms = parseCount('--timeout', opts.timeout, 1);

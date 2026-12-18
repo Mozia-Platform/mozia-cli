@@ -1,6 +1,17 @@
 # Changelog
 
-## [Unreleased]
+## 0.6.0 (unreleased)
+
+For the upcoming **Mozia Core 1.6.0** OSS Functions Runtime (unreleased, **BETA**). M2/M3/M4 integration:
+
+- `function create` / `function update` gain `--app-user-ids <list>` (M3): restrict `app_user`
+  invocation to the listed app-user ids (empty = any app user of the app). Sent as `app_user_access`.
+  `--allow-net` help now states it grants scoped Core record access via the in-process broker (no raw
+  internet egress in 1.6.0).
+- `lifecycle-hook create` gains `--target-function <id>` (M4): invoke a function instead of a URL
+  (after-events only). `--url` is now optional; pass exactly one of `--url` / `--target-function`.
+
+## 0.5.x notes
 
 For the upcoming **Mozia Core 1.6.0** OSS Functions Runtime (unreleased, **BETA**). Additive — the
 legacy `functions` (Cloud Code) group and the existing `push`, `webhook`, `lifecycle-hook`, `auth`
