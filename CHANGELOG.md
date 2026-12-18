@@ -8,6 +8,9 @@ For the upcoming **Mozia Core 1.6.0** OSS Functions Runtime (unreleased, **BETA*
   invocation to the listed app-user ids (empty = any app user of the app). Sent as `app_user_access`.
   `--allow-net` help now states it grants scoped Core record access via the in-process broker (no raw
   internet egress in 1.6.0).
+- `function create` / `function update` gain `--execution-identity <caller|service>` and
+  `--service-grants <records.read,records.write>`: caller-scoped (default) runs the Core broker as the
+  invoker; service-scoped is an explicit, manage-authorized identity.
 - `lifecycle-hook create` gains `--target-function <id>` (M4): invoke a function instead of a URL
   (after-events only). `--url` is now optional; pass exactly one of `--url` / `--target-function`.
 

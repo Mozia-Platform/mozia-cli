@@ -223,6 +223,15 @@ function parseAppUserAccess(raw: string): { app_user_ids: number[] } | null {
   return { app_user_ids: ids };
 }
 
+/** Parse `--service-grants` into a subset of records.read / records.write (service identity). */
+function parseServiceGrants(raw: string): string[] {
+  const allowed = ['records.read', 'records.write'];
+  const parts = raw.split(',').map((p) => p.trim()).filter((p) => p.length > 0);
+  const bad = parts.filter((p) => !allowed.includes(p));
+  if (bad.length > 0) fail(`--service-grants: unknown value(s): ${bad.join(', ')}. Allowed: ${allowed.join(', ')}.`);
+  return Array.from(new Set(parts));
+}
+
 /** The config body shared by create and update. `required` makes name mandatory (create). */
 function buildConfigBody(opts: Record<string, unknown>): Record<string, unknown> {
   const body: Record<string, unknown> = {};
@@ -232,6 +241,12 @@ function buildConfigBody(opts: Record<string, unknown>): Record<string, unknown>
   if (opts.maxConcurrency !== undefined) body.max_concurrency = parseCountOpt('--max-concurrency', opts.maxConcurrency, 1);
   if (opts.invokeAuth !== undefined) body.invoke_auth = parseInvokeAuth(String(opts.invokeAuth));
   if (opts.appUserIds !== undefined) body.app_user_access = parseAppUserAccess(String(opts.appUserIds));
+  if (opts.executionIdentity !== undefined) {
+    const id = String(opts.executionIdentity);
+    if (id !== 'caller' && id !== 'service') fail("--execution-identity must be 'caller' or 'service'.");
+    body.execution_identity = id;
+  }
+  if (opts.serviceGrants !== undefined) body.service_grants = parseServiceGrants(String(opts.serviceGrants));
   if (opts.allowNet === true) body.allow_net = true;
   if (opts.allowEnv !== undefined) body.allow_env = parseNameList('--allow-env', String(opts.allowEnv));
   const env = parseEnvPairs(opts.env as string[] | undefined);
@@ -359,6 +374,8 @@ function registerManagement(fn: Command): void {
     .option('--max-concurrency <n>', 'Maximum concurrent invocations')
     .option('--invoke-auth <list>', `Who may invoke, comma-separated (${INVOKE_AUTH.join(', ')})`)
     .option('--app-user-ids <list>', 'Restrict app_user invocation to these app-user ids (comma-separated; empty = any app user of the app)')
+    .option('--execution-identity <id>', 'Core-broker identity: caller (default) or service')
+    .option('--service-grants <list>', 'For --execution-identity service: records.read,records.write (comma-separated)')
     .option('--allow-net', 'Allow the function scoped Core record access via the in-process broker (no raw internet egress in 1.6.0)')
     .option('--allow-env <list>', 'Declared environment variable names, comma-separated')
     .option('--env <pair...>', 'Non-secret env entries as KEY=VALUE (repeatable)')
@@ -391,6 +408,8 @@ function registerManagement(fn: Command): void {
     .option('--max-concurrency <n>', 'Maximum concurrent invocations')
     .option('--invoke-auth <list>', `Who may invoke, comma-separated (${INVOKE_AUTH.join(', ')})`)
     .option('--app-user-ids <list>', 'Restrict app_user invocation to these app-user ids (comma-separated; empty = any app user of the app)')
+    .option('--execution-identity <id>', 'Core-broker identity: caller (default) or service')
+    .option('--service-grants <list>', 'For --execution-identity service: records.read,records.write (comma-separated)')
     .option('--allow-net', 'Allow the function scoped Core record access via the in-process broker (no raw internet egress in 1.6.0)')
     .option('--allow-env <list>', 'Declared environment variable names, comma-separated (replaces)')
     .option('--env <pair...>', 'Non-secret env entries as KEY=VALUE (repeatable; replaces the map)')

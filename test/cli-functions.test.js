@@ -530,3 +530,22 @@ test('create maps --app-user-ids to app_user_access (M3)', async () => {
   assert.equal(r.code, 0, r.stderr);
   assert.deepEqual(s.requests[0].body, { name: 'notify', invoke_auth: ['app_user'], app_user_access: { app_user_ids: [5, 9] } });
 });
+
+test('create maps --execution-identity + --service-grants (service identity)', async () => {
+  const s = await core({ 'POST /api/apps/2/functions': [201, { success: true, data: fnMeta({}) }] });
+  const dir = freshDir(); seed(dir, { serverURL: s.url, token: TOKEN });
+  const r = await run(['function', 'create', 'svc', '-a', '2', '--execution-identity', 'service', '--service-grants', 'records.read,records.write'], { dir });
+  s.close();
+  assert.equal(r.code, 0, r.stderr);
+  assert.deepEqual(s.requests[0].body, { name: 'svc', execution_identity: 'service', service_grants: ['records.read', 'records.write'] });
+});
+
+test('create rejects an unknown --service-grants value', async () => {
+  const s = await core();
+  const dir = freshDir(); seed(dir, { serverURL: s.url, token: TOKEN });
+  const r = await run(['function', 'create', 'svc', '-a', '2', '--service-grants', 'cloud-code.manage'], { dir });
+  s.close();
+  assert.equal(r.code, 1);
+  assert.match(r.stderr, /unknown value/i);
+  assert.equal(s.requests.length, 0);
+});
