@@ -1,5 +1,48 @@
 # Changelog
 
+## 0.6.0 (unreleased)
+
+For the upcoming **Mozia Core 1.6.0** OSS Functions Runtime (unreleased, **BETA**). M2/M3/M4 integration:
+
+- `function create` / `function update` gain `--app-user-ids <list>` (M3): restrict `app_user`
+  invocation to the listed app-user ids (empty = any app user of the app). Sent as `app_user_access`.
+  `--allow-net` help now states it grants scoped Core record access via the in-process broker (no raw
+  internet egress in 1.6.0).
+- `function create` / `function update` gain `--execution-identity <caller|service>` and
+  `--service-grants <records.read,records.write>`: caller-scoped (default) runs the Core broker as the
+  invoker; service-scoped is an explicit, manage-authorized identity.
+- `lifecycle-hook create` gains `--target-function <id>` (M4): invoke a function instead of a URL
+  (after-events only). `--url` is now optional; pass exactly one of `--url` / `--target-function`.
+
+## 0.5.x notes
+
+For the upcoming **Mozia Core 1.6.0** OSS Functions Runtime (unreleased, **BETA**). Additive — the
+legacy `functions` (Cloud Code) group and the existing `push`, `webhook`, `lifecycle-hook`, `auth`
+and record commands are unchanged.
+
+- **`mozia function`** — manage OSS Functions Runtime functions over the existing privileged
+  dashboard login (no new HTTP client), requiring the `functions.read` / `functions.manage` /
+  `functions.invoke` capabilities server-side: `list`, `create`, `show`, `update`, `delete`,
+  `deploy`, `revisions`, `activate`, `deactivate`, `set-secret`, `delete-secret`, `invoke`,
+  `invocations`, and `invocation`.
+  - A function is addressed by **name**; the CLI resolves the name to the control plane's numeric id
+    with one list lookup before each targeted request.
+  - `create` / `update` carry `--description`, `--timeout-ms`, `--memory-mb`, `--max-concurrency`,
+    `--invoke-auth server,dashboard,app_user`, `--allow-net`, `--allow-env NAME,NAME` and repeatable
+    `--env KEY=VALUE`. `deploy --file <path.js> [--entrypoint main.js]` uploads the JS source as a
+    new immutable revision and prints the returned revision number + digest.
+  - Secrets are **write-only**: `set-secret <name> <SECRET> [--value | stdin | hidden prompt]` never
+    echoes the value (registered for redaction before any request) and prints only the name and
+    version; `delete-secret` removes one.
+  - `invoke` runs synchronously by default (`--sync`, prints result + logs + status) or `--async`
+    (prints the queued invocation id); input comes from `--input '<json>'` or `--input-file <path>`.
+    `invocations` lists history; `invocation <name> <id>` shows status, logs, result and error.
+
+> **The Functions Runtime ships as BETA.** Functions execute out-of-process in an isolated sandbox;
+> activation and invocation are **fail-closed** unless a policy-approved hostile-code-safe isolation
+> provider is available (otherwise `FUNCTIONS_ISOLATION_UNAVAILABLE` / `rejected`). Async delivery is
+> at-least-once with no ordering or exactly-once guarantee.
+
 ## 0.5.0
 
 For the upcoming **Mozia Core 1.5.0** (unreleased). Additive — existing `push`, `webhook`, `auth` and

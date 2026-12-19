@@ -410,3 +410,24 @@ test.after(() => {
     rmSync(SCRATCH, { recursive: true, force: true });
   }
 });
+
+test('create maps --target-function to a function target with no url (M4)', async () => {
+  const s = await core({ 'POST /api/apps/2/lifecycle-hooks': [201, { success: true, data: { hook: hook(), secret: SECRET } }] });
+  const dir = freshDir();
+  seed(dir, { serverURL: s.url, token: TOKEN });
+  const r = await run(['lifecycle-hook', 'create', '-a', '2', '--target-function', '7', '-e', 'afterCreate', '-c', '3'], { dir });
+  s.close();
+  assert.equal(r.code, 0, r.stderr);
+  assert.deepEqual(s.requests[0].body, { event: 'afterCreate', target_kind: 'function', target_function_id: 7, collection_id: 3 });
+});
+
+test('create refuses both --url and --target-function', async () => {
+  const s = await core();
+  const dir = freshDir();
+  seed(dir, { serverURL: s.url, token: TOKEN });
+  const r = await run(['lifecycle-hook', 'create', '-a', '2', '-u', 'https://x.test/h', '--target-function', '7', '-e', 'afterCreate'], { dir });
+  s.close();
+  assert.equal(r.code, 1);
+  assert.match(r.stderr, /either --url or --target-function/i);
+  assert.equal(s.requests.length, 0);
+});

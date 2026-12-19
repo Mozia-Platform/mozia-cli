@@ -9,6 +9,7 @@ import { collectionsCommand } from './commands/collections.js';
 import { recordsCommand } from './commands/records.js';
 import { pushCommand } from './commands/push.js';
 import { functionsCommand } from './commands/functions.js';
+import { functionCommand } from './commands/function-runtime.js';
 import { keysCommand } from './commands/keys.js';
 import { webhooksCommand } from './commands/webhooks.js';
 import { lifecycleHooksCommand } from './commands/lifecycle-hooks.js';
@@ -44,6 +45,7 @@ pushCommand(program);
 webhooksCommand(program);
 lifecycleHooksCommand(program);
 functionsCommand(program);
+functionCommand(program);
 
 // Exit codes: 0 done; 1 refused (by Core, or locally for invalid input); 3 the server could
 // not be reached; 4 credentials could not be stored or read safely. Every message passes
