@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.7.0 (unreleased)
+
+For **Mozia Core 1.7.0** advanced record authorization (**BETA**, opt-in).
+
+### Added
+
+- **`--config <file>` on `mozia collections create`, and a new `mozia collections update`.** A JSON
+  config file is merged into the create/update request, carrying the keys Core already accepts but
+  the CLI could not send before: `schema`, `access_policy`, `app_user_permissions` and
+  `public_key_permissions`. This makes Core 1.7.0's opt-in, parent-derived `access_policy` (**BETA**)
+  settable from the CLI — define the parent relation field in `schema.fields`, then reference it in
+  `access_policy.parent.field` in the same file. `--name`/`--description` flags override the file, so
+  a stray `name` in it cannot retarget the write; a malformed `access_policy` is refused `422` with
+  the server's field error surfaced. `collections update` PUTs to the existing authorized admin route
+  (`PUT /apps/{app}/collections/{collection}`) with positive-integer id validation; no new endpoint.
+
 ## 0.6.0 (unreleased)
 
 For the upcoming **Mozia Core 1.6.0** OSS Functions Runtime (unreleased, **BETA**). M2/M3/M4 integration:
