@@ -21,7 +21,7 @@
 </p>
 
 > [!NOTE]
-> This README describes **0.2.0**. The older 0.1.0 predates one-time app keys and has no `keys`
+> This README describes **0.7.0**. The older 0.1.0 predates one-time app keys and has no `keys`
 > or `collections permissions` commands; check `mozia --version` if a command is missing.
 
 ## Contents
@@ -41,17 +41,17 @@
 ## Install
 
 ```bash
-npm install -g mozia-cli@0.2.0
-mozia --version   # 0.2.0
+npm install -g mozia-cli@0.7.0
+mozia --version   # 0.7.0
 ```
 
-Or run it without installing: `npx mozia-cli@0.2.0 --help`.
+Or run it without installing: `npx mozia-cli@0.7.0 --help`.
 
 From source:
 
 ```bash
 npm ci && npm run build && npm pack
-npm install -g ./mozia-cli-0.2.0.tgz
+npm install -g ./mozia-cli-0.7.0.tgz
 ```
 
 ## Quick start
@@ -185,7 +185,7 @@ mozia collections update --app 12 --collection 7 --config config.json
 Push management is an **administrative** feature: it uses the same dashboard login every other
 command uses, and Core authorises it by the app's `update` permission (providers) and `push.send`
 permission (sending). These commands need **Mozia Core 1.3.0**; an app with no enabled, configured
-provider answers `501 PUSH_UNAVAILABLE` and the command exits 1. _Not yet in the published 0.2.0._
+provider answers `501 PUSH_UNAVAILABLE` and the command exits 1.
 
 ### Provider configuration
 
@@ -327,7 +327,7 @@ numbers; anything else is refused locally.
 
 > **Protected-write receipts.** When you create or update a record your account may write but not read
 > back, Mozia Core returns a *write receipt* — the record's `id` and timestamps with `readable: false`
-> and no `data`. `mozia records create`/`update` 0.2.0 prints this receipt JSON as-is without an
+> and no `data`. `mozia records create`/`update` 0.7.0 prints this receipt JSON as-is without an
 > explanatory note, and its types assume `data` is always present. This is cosmetic: no data is lost
 > and the command does not fail. Read `readable: false` as "created, but this account cannot read it
 > back." A later CLI release adds a friendly message.
