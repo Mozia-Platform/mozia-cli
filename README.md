@@ -109,7 +109,8 @@ mozia records query  --app 12 --collection 1 --limit 10 --order=-createdAt
 | `mozia keys list` | List an app's keys: name, type, fingerprint, status, dates (`--include-revoked`) |
 | `mozia keys create` | Create a key, shown once (`--type`, `--name`, `--expires-at`, `--scope`) |
 | `mozia collections list` | List collections and who may reach them |
-| `mozia collections create` | Create a collection (`--name`, `--description`) |
+| `mozia collections create` | Create a collection (`--name`, `--description`, `--config <file>` to also send schema / access_policy / permissions) |
+| `mozia collections update` | Update a collection's config (`--name`, `--description`, `--config <file>` for schema / access_policy / permissions) |
 | `mozia collections permissions` | Show or change a collection's access (see below) |
 | `mozia records create` | Create a record from JSON (`--data`) |
 | `mozia records query` | Query records (`--where`, `--order`, `--limit`, `--skip`, `--cursor`, `--include-total`) |
@@ -164,6 +165,20 @@ The model and the upgrade runbook are in the Core repository:
 [collection permissions](https://github.com/Mozia-Platform/mozia-core/blob/main/docs/COLLECTION_APP_USER_PERMISSIONS.md)
 and
 [opening collections after the migration](https://github.com/Mozia-Platform/mozia-core/blob/main/docs/operations/COLLECTION_PERMISSIONS_MIGRATION.md).
+
+## Collection config (`--config`, requires Mozia Core 1.7.0)
+
+`collections create` and `collections update` take `--config <file>`, a JSON object merged into the
+request. It carries the keys Core accepts but the flags cannot express: `schema`, `access_policy`
+(Core 1.7.0+, **BETA** parent-derived authorization), `app_user_permissions` and
+`public_key_permissions`. `--name` and `--description` override the file, so a stray `name` in it
+cannot retarget the write; a malformed `access_policy` is refused `422` with the server's field error.
+
+```bash
+# config.json carries the schema plus an opt-in access_policy
+mozia collections create --app 12 --name comments --config config.json
+mozia collections update --app 12 --collection 7 --config config.json
+```
 
 ## Push (requires Mozia Core 1.3.0)
 

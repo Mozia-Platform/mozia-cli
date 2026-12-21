@@ -1,7 +1,39 @@
+import { readFileSync } from 'node:fs';
 import { apiRequest } from '../api.js';
 import { loadConfig } from '../config.js';
 import { pageQuery, parseId } from '../validate.js';
 import type { Command } from 'commander';
+
+/**
+ * Reads a JSON collection-config file and returns its top-level keys. Core's collection
+ * create/update requests accept `schema`, `access_policy` (Core 1.7.0+, BETA parent-derived
+ * authorization), `app_user_permissions` and `public_key_permissions`; a config file is the
+ * only way to set them from the CLI. The file must be a JSON object; its keys are passed
+ * through verbatim and validated server-side (a malformed `access_policy` is refused 422 with
+ * the field error surfaced).
+ */
+function readConfigFile(path: string): Record<string, unknown> {
+  let raw: string;
+  try {
+    raw = readFileSync(path, 'utf8');
+  } catch (error) {
+    throw new Error(
+      `Cannot read config file "${path}": ${error instanceof Error ? error.message : String(error)}`,
+    );
+  }
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch (error) {
+    throw new Error(
+      `Config file "${path}" is not valid JSON: ${error instanceof Error ? error.message : String(error)}`,
+    );
+  }
+  if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
+    throw new Error(`Config file "${path}" must contain a JSON object.`);
+  }
+  return parsed as Record<string, unknown>;
+}
 
 /** The record actions an app-user session can be granted on a collection. */
 const APP_USER_ACTIONS = ['create', 'read', 'update', 'delete'] as const;
@@ -108,16 +140,33 @@ export function collectionsCommand(program: Command): void {
     .requiredOption('-a, --app <id>', 'App ID')
     .requiredOption('-n, --name <name>', 'Collection name')
     .option('-d, --description <desc>', 'Description')
+    .option(
+      '--config <file>',
+      'Path to a JSON file merged into the request ' +
+        '(schema, access_policy, app_user_permissions, public_key_permissions)',
+    )
     .action(async (opts) => {
       ensureLoggedIn();
 
       const appId = parseId('--app', opts.app);
+
+      // Config-file keys are a base the explicit --name/--description flags override, so the
+      // required name always wins and a stray "name" in the file cannot retarget the create.
+      let body: Record<string, unknown> = { description: null };
+      if (opts.config !== undefined) {
+        try {
+          body = { ...body, ...readConfigFile(opts.config) };
+        } catch (error) {
+          console.error(error instanceof Error ? error.message : String(error));
+          process.exit(1);
+        }
+      }
+      body.name = opts.name;
+      if (opts.description !== undefined) body.description = opts.description;
+
       const res = await apiRequest<CollectionResponse>(`/apps/${appId}/collections`, {
         method: 'POST',
-        body: {
-          name: opts.name,
-          description: opts.description ?? null,
-        },
+        body,
       });
 
       if (res.success && res.data) {
@@ -125,6 +174,53 @@ export function collectionsCommand(program: Command): void {
         console.log(
           'No caller can reach its records yet. Grant access with: mozia collections permissions',
         );
+      }
+    });
+
+  collections
+    .command('update')
+    .description('Update a collection\'s config (schema, access_policy, description)')
+    .requiredOption('-a, --app <id>', 'App ID')
+    .requiredOption('-c, --collection <id>', 'Collection ID')
+    .option('-n, --name <name>', 'New collection name')
+    .option('-d, --description <desc>', 'New description')
+    .option(
+      '--config <file>',
+      'Path to a JSON file merged into the request ' +
+        '(schema, access_policy, app_user_permissions, public_key_permissions)',
+    )
+    .action(async (opts) => {
+      ensureLoggedIn();
+
+      // Ids are interpolated into the request path; parseId exits on a non-positive value so a
+      // crafted id cannot retarget another app's collection after URL normalisation.
+      const appId = parseId('--app', opts.app);
+      const collectionId = parseId('--collection', opts.collection);
+
+      let body: Record<string, unknown> = {};
+      if (opts.config !== undefined) {
+        try {
+          body = { ...readConfigFile(opts.config) };
+        } catch (error) {
+          console.error(error instanceof Error ? error.message : String(error));
+          process.exit(1);
+        }
+      }
+      if (opts.name !== undefined) body.name = opts.name;
+      if (opts.description !== undefined) body.description = opts.description;
+
+      if (Object.keys(body).length === 0) {
+        console.error('Nothing to update. Pass --config, --name or --description.');
+        process.exit(1);
+      }
+
+      const res = await apiRequest<CollectionResponse>(
+        `/apps/${appId}/collections/${collectionId}`,
+        { method: 'PUT', body },
+      );
+
+      if (res.success && res.data) {
+        console.log(`Updated collection "${res.data.name}" (id: ${res.data.id})`);
       }
     });
 
